@@ -23,7 +23,14 @@ export const SEEDANCE_MODELS = [
 
 export const GEMINI_OMNI_MIN_SECONDS = 3
 export const GEMINI_OMNI_MAX_SECONDS = 15
+/** First + last frame interpolation. A longer clip is rejected by Omni. */
+export const GEMINI_OMNI_INTERPOLATION_MAX_SECONDS = 10
 export const GEMINI_OMNI_RATIOS = ["9:16", "16:9"] as const
+/** Omni subject references: up to 3 images per character, 2 characters. */
+export const GEMINI_OMNI_MAX_REFERENCE_IMAGES = 6
+export const GEMINI_IMAGE_MODES = ["reference", "first_frame", "first_last"] as const
+
+export type GeminiImageMode = (typeof GEMINI_IMAGE_MODES)[number]
 
 export type SeedanceModelOption = (typeof SEEDANCE_MODELS)[number]["id"]
 export type ClipDuration = number

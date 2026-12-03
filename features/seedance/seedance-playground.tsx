@@ -22,6 +22,9 @@ import {
   CLIP_DURATION_MAX,
   CLIP_DURATION_MIN,
   CLIP_QUALITIES,
+  GEMINI_IMAGE_MODES,
+  GEMINI_OMNI_INTERPOLATION_MAX_SECONDS,
+  GEMINI_OMNI_MAX_REFERENCE_IMAGES,
   GEMINI_OMNI_MAX_SECONDS,
   GEMINI_OMNI_MIN_SECONDS,
   GEMINI_OMNI_RATIOS,
@@ -34,6 +37,7 @@ import {
   VIDEO_ACCEPT,
   type ClipDuration,
   type ClipQuality,
+  type GeminiImageMode,
   type SeedanceModelOption,
   type SeedanceRatio,
 } from "@/lib/seedance/constants"
@@ -47,6 +51,10 @@ interface LocalImage {
   previewUrl: string
   path?: string
 }
+
+type GeminiFrameSlot =
+  | { source: "upload"; id: string; file: File; previewUrl: string }
+  | { source: "avatar"; id: string }
 
 interface LocalVideo {
   id: string
@@ -125,16 +133,36 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
   const [ratio, setRatio] = useState<SeedanceRatio>("9:16")
   const [quality, setQuality] = useState<ClipQuality>("standard")
   const [generateAudio, setGenerateAudio] = useState(true)
+  const [geminiImageMode, setGeminiImageMode] =
+    useState<GeminiImageMode>("reference")
+  const [firstFrame, setFirstFrame] = useState<GeminiFrameSlot | null>(null)
+  const [lastFrame, setLastFrame] = useState<GeminiFrameSlot | null>(null)
   const [busy, setBusy] = useState(false)
   const [job, setJob] = useState<SeedanceJobRow | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const firstFrameInputRef = useRef<HTMLInputElement>(null)
+  const lastFrameInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
   const audioInputRef = useRef<HTMLInputElement>(null)
+  const imagesRef = useRef(images)
+  const framesRef = useRef({ firstFrame, lastFrame })
+  imagesRef.current = images
+  framesRef.current = { firstFrame, lastFrame }
 
   const isGemini = modelOptionId === "gemini_omni"
-  const imageLimit = isGemini ? 1 : MAX_REFERENCE_IMAGES
+  const imageLimit =
+    isGemini && geminiImageMode === "first_frame"
+      ? 1
+      : isGemini
+        ? GEMINI_OMNI_MAX_REFERENCE_IMAGES
+        : MAX_REFERENCE_IMAGES
   const durationMin = isGemini ? GEMINI_OMNI_MIN_SECONDS : CLIP_DURATION_MIN
-  const durationMax = isGemini ? GEMINI_OMNI_MAX_SECONDS : CLIP_DURATION_MAX
+  const durationMax =
+    isGemini && geminiImageMode === "first_last"
+      ? GEMINI_OMNI_INTERPOLATION_MAX_SECONDS
+      : isGemini
+        ? GEMINI_OMNI_MAX_SECONDS
+        : CLIP_DURATION_MAX
   const totalRefs = images.length + selectedAvatarIds.length
 
   const busyOrRunning = useMemo(() => {
@@ -174,11 +202,17 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
 
   useEffect(() => {
     return () => {
-      for (const image of images) {
+      for (const image of imagesRef.current) {
         URL.revokeObjectURL(image.previewUrl)
       }
+      for (const slot of [
+        framesRef.current.firstFrame,
+        framesRef.current.lastFrame,
+      ]) {
+        if (slot?.source === "upload") URL.revokeObjectURL(slot.previewUrl)
+      }
     }
-  }, [images])
+  }, [])
 
   const refreshJob = useCallback(async (jobId: string) => {
     const response = await fetch(`/api/seedance/jobs/${jobId}`)
@@ -227,15 +261,180 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
     }
   }, [job?.id, job?.status, refreshJob])
 
+  function imageLimitMessage() {
+    if (isGemini && geminiImageMode === "first_frame") {
+      return "First frame uses one image."
+    }
+    return `You can use at most ${imageLimit} reference images.`
+  }
+
+  function releaseUpload(slot: GeminiFrameSlot | null) {
+    if (slot?.source === "upload") URL.revokeObjectURL(slot.previewUrl)
+  }
+
+  function selectGeminiImageMode(next: GeminiImageMode) {
+    if (next === geminiImageMode) return
+    if (next === "first_last") {
+      setDurationSeconds((current) =>
+        Math.min(
+          GEMINI_OMNI_INTERPOLATION_MAX_SECONDS,
+          Math.max(GEMINI_OMNI_MIN_SECONDS, current),
+        ),
+      )
+    }
+
+    if (geminiImageMode === "first_last") {
+      const files: LocalImage[] = []
+      const avatars: string[] = []
+      for (const slot of [firstFrame, lastFrame]) {
+        if (!slot) continue
+        if (slot.source === "upload") {
+          files.push({
+            id: slot.id,
+            file: slot.file,
+            previewUrl: slot.previewUrl,
+          })
+        } else {
+          avatars.push(slot.id)
+        }
+      }
+      if (next === "first_frame") {
+        if (avatars.length > 0) {
+          setSelectedAvatarIds(avatars.slice(0, 1))
+          for (const image of files) URL.revokeObjectURL(image.previewUrl)
+          setImages([])
+        } else {
+          setSelectedAvatarIds([])
+          const [keep, ...rest] = files
+          for (const image of rest) URL.revokeObjectURL(image.previewUrl)
+          setImages(keep ? [keep] : [])
+        }
+      } else {
+        setImages((prev) =>
+          [...files, ...prev].slice(0, GEMINI_OMNI_MAX_REFERENCE_IMAGES),
+        )
+        setSelectedAvatarIds((prev) =>
+          [...avatars, ...prev].slice(0, GEMINI_OMNI_MAX_REFERENCE_IMAGES),
+        )
+      }
+      setFirstFrame(null)
+      setLastFrame(null)
+      setGeminiImageMode(next)
+      return
+    }
+
+    if (next === "first_last") {
+      const slots: Array<GeminiFrameSlot | null> = [null, null]
+      let cursor = 0
+      for (const id of selectedAvatarIds) {
+        if (cursor > 1) break
+        slots[cursor] = { source: "avatar", id }
+        cursor += 1
+      }
+      for (const image of images) {
+        if (cursor > 1) {
+          URL.revokeObjectURL(image.previewUrl)
+          continue
+        }
+        slots[cursor] = {
+          source: "upload",
+          id: image.id,
+          file: image.file,
+          previewUrl: image.previewUrl,
+        }
+        cursor += 1
+      }
+      setFirstFrame(slots[0])
+      setLastFrame(slots[1])
+      setImages([])
+      setSelectedAvatarIds([])
+      setGeminiImageMode(next)
+      return
+    }
+
+    if (next === "first_frame") {
+      if (selectedAvatarIds.length > 0) {
+        setSelectedAvatarIds(selectedAvatarIds.slice(0, 1))
+        setImages((prev) => {
+          for (const image of prev) URL.revokeObjectURL(image.previewUrl)
+          return []
+        })
+      } else {
+        setImages((prev) => {
+          for (const image of prev.slice(1)) URL.revokeObjectURL(image.previewUrl)
+          return prev.slice(0, 1)
+        })
+      }
+    }
+
+    setGeminiImageMode(next)
+  }
+
+  function setFrameFromFile(which: "first" | "last", fileList: FileList | null) {
+    const file = fileList?.[0]
+    if (!file) return
+    if (!file.type.startsWith("image/")) {
+      toast.error("Only JPEG, PNG, or WebP images are supported.")
+      return
+    }
+    const next: GeminiFrameSlot = {
+      source: "upload",
+      id: crypto.randomUUID(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }
+    if (which === "first") {
+      setFirstFrame((current) => {
+        releaseUpload(current)
+        return next
+      })
+      return
+    }
+    setLastFrame((current) => {
+      releaseUpload(current)
+      return next
+    })
+  }
+
+  function clearFrame(which: "first" | "last") {
+    if (which === "first") {
+      setFirstFrame((current) => {
+        releaseUpload(current)
+        return null
+      })
+      return
+    }
+    setLastFrame((current) => {
+      releaseUpload(current)
+      return null
+    })
+  }
+
+  function toggleFrameAvatar(assetId: string) {
+    if (firstFrame?.source === "avatar" && firstFrame.id === assetId) {
+      setFirstFrame(null)
+      return
+    }
+    if (lastFrame?.source === "avatar" && lastFrame.id === assetId) {
+      setLastFrame(null)
+      return
+    }
+    if (!firstFrame) {
+      setFirstFrame({ source: "avatar", id: assetId })
+      return
+    }
+    if (!lastFrame) {
+      setLastFrame({ source: "avatar", id: assetId })
+      return
+    }
+    toast.error("Remove a frame before choosing another avatar.")
+  }
+
   function addImages(fileList: FileList | null) {
     if (!fileList?.length) return
     const remaining = imageLimit - totalRefs
     if (remaining <= 0) {
-      toast.error(
-        isGemini
-          ? "Gemini Omni uses one start frame."
-          : `You can use at most ${MAX_REFERENCE_IMAGES} reference images.`,
-      )
+      toast.error(imageLimitMessage())
       return
     }
 
@@ -320,11 +519,7 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
         return prev.filter((id) => id !== assetId)
       }
       if (prev.length + images.length >= imageLimit) {
-        toast.error(
-          isGemini
-            ? "Gemini Omni uses one start frame."
-            : `You can use at most ${MAX_REFERENCE_IMAGES} reference images.`,
-        )
+        toast.error(imageLimitMessage())
         return prev
       }
       return [...prev, assetId]
@@ -406,8 +601,22 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
       toast.error("Enter a prompt.")
       return
     }
-    if (isGemini && totalRefs !== 1) {
-      toast.error("Gemini Omni needs exactly one start-frame image.")
+    if (isGemini && geminiImageMode === "first_frame" && totalRefs !== 1) {
+      toast.error("Add one image for the first frame.")
+      return
+    }
+    if (isGemini && geminiImageMode === "first_last" && (!firstFrame || !lastFrame)) {
+      toast.error("Add both a first frame and a last frame.")
+      return
+    }
+    if (
+      isGemini &&
+      geminiImageMode === "reference" &&
+      totalRefs > GEMINI_OMNI_MAX_REFERENCE_IMAGES
+    ) {
+      toast.error(
+        `Gemini Omni accepts at most ${GEMINI_OMNI_MAX_REFERENCE_IMAGES} reference images.`,
+      )
       return
     }
 
@@ -429,7 +638,7 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                 null,
             )
             .filter((uri): uri is string => Boolean(uri))
-      const avatarImagePaths = isGemini
+      let avatarImagePaths = isGemini
         ? selectedAvatarIds
             .map(
               (id) =>
@@ -438,15 +647,59 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
             )
             .filter((path): path is string => Boolean(path))
         : []
+      let referencePaths = imagePaths
+      const frameSlots: { source: "upload" | "avatar"; path: string }[] = []
+
+      async function slotPath(
+        slot: GeminiFrameSlot,
+        name: string,
+      ): Promise<{ source: "upload" | "avatar"; path: string }> {
+        if (slot.source === "avatar") {
+          const asset = activeAvatars.find((item) => item.id === slot.id)
+          if (!asset?.storage_path) {
+            throw new Error(`Missing the ${name} image.`)
+          }
+          return { source: "avatar", path: asset.storage_path }
+        }
+        const supabase = createClient()
+        const ext = slot.file.name.split(".").pop() || "jpg"
+        const path = `${userId}/${slot.id}-${name}.${ext}`
+        const { error } = await supabase.storage
+          .from(SEEDANCE_REFS_BUCKET)
+          .upload(path, slot.file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: slot.file.type,
+          })
+        if (error) throw new Error(error.message)
+        return { source: "upload", path }
+      }
+
+      if (isGemini && geminiImageMode === "first_last" && firstFrame && lastFrame) {
+        frameSlots.push(await slotPath(firstFrame, "first-frame"))
+        frameSlots.push(await slotPath(lastFrame, "last-frame"))
+        referencePaths = []
+        avatarImagePaths = []
+      } else if (isGemini && geminiImageMode === "first_frame") {
+        if (avatarImagePaths[0]) {
+          frameSlots.push({ source: "avatar", path: avatarImagePaths[0] })
+        } else if (referencePaths[0]) {
+          frameSlots.push({ source: "upload", path: referencePaths[0] })
+        }
+        referencePaths = []
+        avatarImagePaths = []
+      }
 
       const response = await fetch("/api/seedance/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: prompt.trim(),
-          imagePaths,
+          imagePaths: referencePaths,
           assetUris,
           avatarImagePaths,
+          frameSlots,
+          geminiImageMode: isGemini ? geminiImageMode : "reference",
           videoPaths: isGemini ? [] : videoPaths,
           audioPath: isGemini ? null : uploadedAudioPath,
           modelOptionId,
@@ -485,9 +738,13 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
           <CardHeader>
             <CardTitle>Prompt</CardTitle>
             <CardDescription>
-              {isGemini
-                ? "Describe the motion. The image is the locked first frame."
-                : "Describe the video. Images → @Image1…; videos → @Video1…; audio → @Audio1."}
+              {isGemini && geminiImageMode === "first_frame"
+                ? "Describe the motion. The image stays the opening frame."
+                : isGemini && geminiImageMode === "first_last"
+                  ? "Describe the transition from the opening frame to the ending frame."
+                  : isGemini
+                    ? "Describe the video. Reference images keep people, products, and branding consistent."
+                    : "Describe the video. Images → @Image1…; videos → @Video1…; audio → @Audio1."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -500,10 +757,116 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
             />
 
             <div className="flex flex-col gap-2">
+              {isGemini ? (
+                <OptionChips
+                  label="Gemini images"
+                  options={GEMINI_IMAGE_MODES}
+                  selected={geminiImageMode}
+                  optionLabel={(mode) =>
+                    mode === "reference"
+                      ? "References"
+                      : mode === "first_frame"
+                        ? "First frame"
+                        : "First and last frame"
+                  }
+                  disabled={busyOrRunning}
+                  onSelect={selectGeminiImageMode}
+                />
+              ) : null}
+              {isGemini && geminiImageMode === "first_last" ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(
+                    [
+                      ["first", "First frame", firstFrame, firstFrameInputRef],
+                      ["last", "Last frame", lastFrame, lastFrameInputRef],
+                    ] as const
+                  ).map(([which, label, slot, inputRef]) => {
+                    const preview =
+                      slot?.source === "upload"
+                        ? slot.previewUrl
+                        : slot?.source === "avatar"
+                          ? activeAvatars.find((asset) => asset.id === slot.id)
+                              ?.previewUrl
+                          : undefined
+                    const caption =
+                      slot?.source === "upload"
+                        ? slot.file.name
+                        : slot?.source === "avatar"
+                          ? activeAvatars.find((asset) => asset.id === slot.id)
+                              ?.avatar_name
+                          : null
+                    return (
+                      <div key={which} className="flex flex-col gap-2">
+                        <Label>{label}</Label>
+                        {slot ? (
+                          <div className="relative overflow-hidden rounded-lg border bg-muted">
+                            {preview ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={preview}
+                                alt={label}
+                                className="aspect-video w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex aspect-video items-center justify-center text-xs text-muted-foreground">
+                                {label}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white"
+                              onClick={() => clearFrame(which)}
+                              disabled={busyOrRunning}
+                              aria-label={`Remove ${label}`}
+                            >
+                              <XIcon className="size-3.5" />
+                            </button>
+                            {caption ? (
+                              <p className="truncate px-2 py-1 text-[11px] text-muted-foreground">
+                                {caption}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busyOrRunning}
+                            onClick={() => inputRef.current?.click()}
+                          >
+                            <UploadIcon />
+                            Add image
+                          </Button>
+                        )}
+                        <input
+                          ref={inputRef}
+                          type="file"
+                          accept={IMAGE_ACCEPT}
+                          className="hidden"
+                          onChange={(event) => {
+                            setFrameFromFile(which, event.target.files)
+                            event.target.value = ""
+                          }}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+              {isGemini && geminiImageMode === "first_last" ? (
+                <p className="text-sm text-muted-foreground">
+                  Both images are required. Gemini animates from the first
+                  frame to the last, for 3–{GEMINI_OMNI_INTERPOLATION_MAX_SECONDS}s.
+                  A library avatar fills the first empty slot.
+                </p>
+              ) : null}
+              {isGemini && geminiImageMode === "first_last" ? null : (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label>
-                  {isGemini ? "Start frame" : "Reference images"} ({totalRefs}/
-                  {imageLimit})
+                  {isGemini && geminiImageMode === "first_frame"
+                    ? `First frame (${totalRefs}/1)`
+                    : `Reference images (${totalRefs}/${imageLimit})`}
                 </Label>
                 <Button
                   type="button"
@@ -527,6 +890,7 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                   }}
                 />
               </div>
+              )}
 
               {activeAvatars.length > 0 ? (
                 <div className="flex flex-col gap-2 rounded-lg border p-3">
@@ -535,16 +899,34 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                   </p>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                     {activeAvatars.map((asset) => {
-                      const selected = selectedAvatarIds.includes(asset.id)
+                      const frameRole =
+                        firstFrame?.source === "avatar" &&
+                        firstFrame.id === asset.id
+                          ? "First"
+                          : lastFrame?.source === "avatar" &&
+                              lastFrame.id === asset.id
+                            ? "Last"
+                            : null
+                      const selected =
+                        isGemini && geminiImageMode === "first_last"
+                          ? Boolean(frameRole)
+                          : selectedAvatarIds.includes(asset.id)
+                      const framesFull = Boolean(firstFrame && lastFrame)
                       return (
                         <button
                           key={asset.id}
                           type="button"
                           disabled={
                             busyOrRunning ||
-                            (!selected && totalRefs >= imageLimit)
+                            (isGemini && geminiImageMode === "first_last"
+                              ? framesFull && !selected
+                              : !selected && totalRefs >= imageLimit)
                           }
-                          onClick={() => toggleAvatar(asset.id)}
+                          onClick={() =>
+                            isGemini && geminiImageMode === "first_last"
+                              ? toggleFrameAvatar(asset.id)
+                              : toggleAvatar(asset.id)
+                          }
                           className={cn(
                             "relative overflow-hidden rounded-lg border text-left",
                             selected
@@ -565,7 +947,9 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                             </div>
                           )}
                           <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 py-0.5 text-[10px] text-white">
-                            {asset.avatar_name}
+                            {frameRole
+                              ? `${frameRole} · ${asset.avatar_name}`
+                              : asset.avatar_name}
                           </span>
                         </button>
                       )
@@ -574,7 +958,7 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                 </div>
               ) : null}
 
-              {images.length > 0 ? (
+              {isGemini && geminiImageMode === "first_last" ? null : images.length > 0 ? (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                   {images.map((image, index) => (
                     <div
@@ -604,9 +988,11 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {isGemini
-                    ? "Required. One JPEG, PNG, or WebP, or one library avatar. That image is the first frame."
-                    : "Optional. Verified avatars and/or up to 9 JPEG/PNG/WebP files."}
+                  {isGemini && geminiImageMode === "first_frame"
+                    ? "Required. One JPEG, PNG, or WebP, or one library avatar. That image opens the clip."
+                    : isGemini
+                      ? `Optional. Up to ${GEMINI_OMNI_MAX_REFERENCE_IMAGES} JPEG, PNG, or WebP files, including library avatars. Gemini uses them as subject references.`
+                      : "Optional. Verified avatars and/or up to 9 JPEG/PNG/WebP files."}
                 </p>
               )}
             </div>
@@ -770,14 +1156,48 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                   setRatio((current) =>
                     current === "9:16" || current === "16:9" ? current : "9:16",
                   )
+                  if (geminiImageMode === "first_last") {
+                    setDurationSeconds((current) =>
+                      Math.min(
+                        GEMINI_OMNI_INTERPOLATION_MAX_SECONDS,
+                        Math.max(GEMINI_OMNI_MIN_SECONDS, current),
+                      ),
+                    )
+                  }
+                  const geminiImageCap =
+                    geminiImageMode === "first_frame"
+                      ? 1
+                      : GEMINI_OMNI_MAX_REFERENCE_IMAGES
+                  if (geminiImageMode !== "first_last") {
+                    const keptAvatars = selectedAvatarIds.slice(0, geminiImageCap)
+                    const room = geminiImageCap - keptAvatars.length
+                    if (keptAvatars.length !== selectedAvatarIds.length) {
+                      setSelectedAvatarIds(keptAvatars)
+                    }
+                    if (images.length > room) {
+                      setImages((prev) => {
+                        for (const image of prev.slice(room)) {
+                          URL.revokeObjectURL(image.previewUrl)
+                        }
+                        return prev.slice(0, room)
+                      })
+                      toast.message(
+                        geminiImageMode === "first_frame"
+                          ? "First frame keeps one image."
+                          : `Gemini Omni keeps the first ${GEMINI_OMNI_MAX_REFERENCE_IMAGES} reference images.`,
+                      )
+                    }
+                  }
                 }
               }}
             />
             {isGemini ? (
               <p className="text-xs text-muted-foreground">
-                Google Gemini Omni 1.2. One start frame, 9:16 or 16:9, 3–15s,
-                720p. The clip comes back on the Gemini webhook, with polling
-                if that call is missed.
+                Google Gemini Omni 1.2. References (up to{" "}
+                {GEMINI_OMNI_MAX_REFERENCE_IMAGES}), a first frame, or a first
+                and last frame. 9:16 or 16:9, 720p. First and last frame runs
+                3–{GEMINI_OMNI_INTERPOLATION_MAX_SECONDS}s. The clip comes back
+                on the Gemini webhook, with polling if that call is missed.
               </p>
             ) : null}
             <div className="flex flex-col gap-1.5">
@@ -830,9 +1250,11 @@ export function SeedancePlayground({ userId }: SeedancePlaygroundProps) {
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {isGemini
-                  ? `${GEMINI_OMNI_MIN_SECONDS}–${GEMINI_OMNI_MAX_SECONDS}s at 720p`
-                  : smartDuration || audioFile || videos.length > 0
+                {isGemini && geminiImageMode === "first_last"
+                  ? `${GEMINI_OMNI_MIN_SECONDS}–${GEMINI_OMNI_INTERPOLATION_MAX_SECONDS}s at 720p`
+                  : isGemini
+                    ? `${GEMINI_OMNI_MIN_SECONDS}–${GEMINI_OMNI_MAX_SECONDS}s at 720p`
+                    : smartDuration || audioFile || videos.length > 0
                     ? "Model chooses length (−1)"
                     : `${CLIP_DURATION_MIN}–${CLIP_DURATION_MAX}s`}
                 {!isGemini && audioFile

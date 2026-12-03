@@ -1,5 +1,15 @@
 import { z } from "zod"
 
+import {
+  GEMINI_OMNI_INTERPOLATION_MAX_SECONDS,
+  GEMINI_OMNI_MAX_REFERENCE_IMAGES,
+} from "@/lib/seedance/constants"
+
+const geminiFrameSlotSchema = z.object({
+  source: z.enum(["upload", "avatar"]),
+  path: z.string().min(1),
+})
+
 export const seedanceGenerateBodySchema = z
   .object({
     prompt: z.string().trim().min(1, "Prompt is required").max(8000),
@@ -10,7 +20,10 @@ export const seedanceGenerateBodySchema = z
       .default([]),
     videoPaths: z.array(z.string().min(1)).max(3).default([]),
     audioPath: z.string().min(1).nullable().optional(),
-    avatarImagePaths: z.array(z.string().min(1)).max(1).default([]),
+    avatarImagePaths: z
+      .array(z.string().min(1))
+      .max(GEMINI_OMNI_MAX_REFERENCE_IMAGES)
+      .default([]),
     modelOptionId: z
       .enum([
         "seedance_2_5",
@@ -26,23 +39,71 @@ export const seedanceGenerateBodySchema = z
       .default("9:16"),
     quality: z.enum(["standard", "pro"]).default("standard"),
     generateAudio: z.boolean().default(true),
+    geminiImageMode: z
+      .enum(["reference", "first_frame", "first_last"])
+      .default("reference"),
+    frameSlots: z.array(geminiFrameSlotSchema).max(2).default([]),
   })
   .refine(
     (data) => data.imagePaths.length + data.assetUris.length <= 9,
     { message: "At most 9 reference images (uploads + avatars)." },
   )
-  .refine(
-    (data) =>
-      data.modelOptionId !== "gemini_omni" ||
-      (data.durationSeconds >= 3 &&
-        data.durationSeconds <= 15 &&
-        (data.ratio === "9:16" || data.ratio === "16:9") &&
-        data.imagePaths.length + data.avatarImagePaths.length === 1),
-    {
-      message:
-        "Gemini Omni needs one start-frame image, 9:16 or 16:9, and 3–15 seconds.",
-    },
-  )
+  .superRefine((data, ctx) => {
+    if (data.modelOptionId !== "gemini_omni") return
+    const imageCount = data.imagePaths.length + data.avatarImagePaths.length
+
+    if (data.ratio !== "9:16" && data.ratio !== "16:9") {
+      ctx.addIssue({
+        code: "custom",
+        message: "Gemini Omni renders 9:16 or 16:9.",
+      })
+    }
+    if (data.durationSeconds < 3 || data.durationSeconds > 15) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Gemini Omni runs from 3 to 15 seconds.",
+      })
+    }
+
+    if (data.geminiImageMode === "reference") {
+      if (imageCount > GEMINI_OMNI_MAX_REFERENCE_IMAGES) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Gemini Omni accepts at most ${GEMINI_OMNI_MAX_REFERENCE_IMAGES} reference images.`,
+        })
+      }
+      return
+    }
+
+    if (imageCount > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Send frame images in frame slots.",
+      })
+    }
+
+    if (data.geminiImageMode === "first_frame" && data.frameSlots.length !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Gemini Omni first frame needs exactly one image.",
+      })
+    }
+
+    if (data.geminiImageMode === "first_last") {
+      if (data.frameSlots.length !== 2) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Gemini Omni needs both a first frame and a last frame.",
+        })
+      }
+      if (data.durationSeconds > GEMINI_OMNI_INTERPOLATION_MAX_SECONDS) {
+        ctx.addIssue({
+          code: "custom",
+          message: `First and last frame runs from 3 to ${GEMINI_OMNI_INTERPOLATION_MAX_SECONDS} seconds.`,
+        })
+      }
+    }
+  })
 
 export type SeedanceGenerateBody = z.infer<typeof seedanceGenerateBodySchema>
 

@@ -81,9 +81,26 @@ export async function POST(request: Request) {
           SEEDANCE_AVATARS_BUCKET,
         )
       : []
-    // Library assets first, then ad-hoc uploads. Gemini uses one start frame.
+    const frameUrls =
+      isGemini && body.geminiImageMode !== "reference"
+        ? await Promise.all(
+            body.frameSlots.map(async (slot) => {
+              const [url] = await createSignedUrls(
+                [slot.path],
+                user.id,
+                slot.source === "avatar"
+                  ? SEEDANCE_AVATARS_BUCKET
+                  : SEEDANCE_REFS_BUCKET,
+              )
+              return url
+            }),
+          )
+        : []
+    // Library assets first, then uploads. Frame slots stay in first-to-last order.
     const imageUrls = isGemini
-      ? [...signedAvatarUrls, ...signedImageUrls]
+      ? body.geminiImageMode === "reference"
+        ? [...signedAvatarUrls, ...signedImageUrls]
+        : frameUrls
       : [...body.assetUris, ...signedImageUrls]
     const videoUrls = isGemini
       ? []
@@ -115,7 +132,8 @@ export async function POST(request: Request) {
       const started = isGemini
         ? await startGeminiOmniTask({
             prompt: body.prompt,
-            imageUrl: imageUrls[0] ?? "",
+            imageUrls,
+            imageMode: body.geminiImageMode,
             aspectRatio: body.ratio === "16:9" ? "16:9" : "9:16",
             durationSeconds: body.durationSeconds,
           })

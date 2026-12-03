@@ -4,11 +4,17 @@
  * `/api/webhooks/gemini`. Status reads the same interaction if that POST is lost.
  */
 
+import {
+  GEMINI_OMNI_INTERPOLATION_MAX_SECONDS,
+  GEMINI_OMNI_MAX_REFERENCE_IMAGES,
+  type GeminiImageMode,
+} from "@/lib/seedance/constants"
 import { getGeminiApiKey } from "@/services/gemini/apiKey"
 
 export const GEMINI_OMNI_MODEL = "gemini-omni-1.2-flash"
 export const GEMINI_OMNI_MIN_SECONDS = 3
 export const GEMINI_OMNI_MAX_SECONDS = 15
+const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024
 
 const INTERACTIONS_URL =
   "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -100,21 +106,91 @@ function readVideo(data: InteractionResponse): {
   return { uri: null, data: null }
 }
 
-async function fetchStartImage(
+function buildGeminiPrompt(
+  prompt: string,
+  imageMode: GeminiImageMode,
+  imageCount: number,
+): string {
+  const text = prompt.trim()
+  if (imageMode === "first_frame") {
+    return [
+      text,
+      "The attached image is the locked opening frame. Start the video on that exact image and animate forward from it.",
+    ].join("\n\n")
+  }
+  if (imageMode === "first_last") {
+    return [
+      text,
+      "The first attached image is the locked opening frame. The second attached image is the locked ending frame. Animate a continuous transition from the opening frame to the ending frame.",
+    ].join("\n\n")
+  }
+
+  let rewritten = text
+  if (imageCount > 0) {
+    rewritten = rewritten.replace(/@Image(\d+)/gi, (_, raw: string) => {
+      const index = Number(raw)
+      if (!Number.isInteger(index) || index < 1 || index > imageCount) {
+        return "the reference image"
+      }
+      return `reference image ${index}`
+    })
+  }
+  if (imageCount === 0) return rewritten
+
+  const labels = Array.from(
+    { length: imageCount },
+    (_, index) => `reference image ${index + 1}`,
+  ).join(", ")
+  return [
+    rewritten,
+    `The attached images, in order, are ${labels}. Use them as identity and product references. Match people, products, and branding. Invent the camera and motion around them.`,
+  ].join("\n\n")
+}
+
+function sniffImageMime(bytes: Buffer, header: string): string {
+  const type = header.toLowerCase()
+  const isPng =
+    type.includes("png") ||
+    (bytes.length >= 4 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47)
+  if (isPng) return "image/png"
+
+  const isWebp =
+    type.includes("webp") ||
+    (bytes.length >= 12 &&
+      bytes.toString("ascii", 0, 4) === "RIFF" &&
+      bytes.toString("ascii", 8, 12) === "WEBP")
+  if (isWebp) return "image/webp"
+
+  const isJpeg =
+    type.includes("jpeg") ||
+    type.includes("jpg") ||
+    (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+  if (isJpeg) return "image/jpeg"
+
+  throw new Error("Gemini Omni accepts JPEG, PNG, or WebP reference images.")
+}
+
+async function fetchReferenceImage(
   url: string,
 ): Promise<{ bytes: Buffer; mimeType: string }> {
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) })
   if (!response.ok) {
-    throw new Error(`Could not download the start frame (${response.status}).`)
+    throw new Error(`Could not download a reference image (${response.status}).`)
   }
   const bytes = Buffer.from(await response.arrayBuffer())
-  if (!bytes.length) {
-    throw new Error("The start frame was empty.")
+  if (!bytes.length || bytes.length > MAX_REFERENCE_IMAGE_BYTES) {
+    throw new Error(
+      `A reference image is ${bytes.length} bytes. Gemini Omni accepts images up to 8 MB.`,
+    )
   }
-  const header = (response.headers.get("content-type") || "").toLowerCase()
-  if (header.includes("png")) return { bytes, mimeType: "image/png" }
-  if (header.includes("webp")) return { bytes, mimeType: "image/webp" }
-  return { bytes, mimeType: "image/jpeg" }
+  return {
+    bytes,
+    mimeType: sniffImageMime(bytes, response.headers.get("content-type") || ""),
+  }
 }
 
 function stateFromInteraction(data: InteractionResponse): GeminiClipState {
@@ -142,27 +218,61 @@ function stateFromInteraction(data: InteractionResponse): GeminiClipState {
 
 export async function startGeminiOmniTask(request: {
   prompt: string
-  imageUrl: string
+  imageUrls: string[]
+  imageMode: GeminiImageMode
   aspectRatio: "9:16" | "16:9"
   durationSeconds: number
 }): Promise<{ providerTaskId: string }> {
+  const imageUrls = request.imageUrls.map((url) => url.trim()).filter(Boolean)
+  if (request.imageMode === "first_frame" && imageUrls.length !== 1) {
+    throw new Error("Gemini Omni first frame needs exactly one image.")
+  }
+  if (request.imageMode === "first_last" && imageUrls.length !== 2) {
+    throw new Error("Gemini Omni needs both a first frame and a last frame.")
+  }
+  if (
+    request.imageMode === "reference" &&
+    imageUrls.length > GEMINI_OMNI_MAX_REFERENCE_IMAGES
+  ) {
+    throw new Error(
+      `Gemini Omni accepts at most ${GEMINI_OMNI_MAX_REFERENCE_IMAGES} reference images.`,
+    )
+  }
+
   const webhookUrl = getGeminiWebhookUrl()
-  const image = await fetchStartImage(request.imageUrl)
-  const seconds = clampGeminiOmniSeconds(request.durationSeconds)
+  const images = await Promise.all(imageUrls.map(fetchReferenceImage))
+  const maxSeconds =
+    request.imageMode === "first_last"
+      ? GEMINI_OMNI_INTERPOLATION_MAX_SECONDS
+      : GEMINI_OMNI_MAX_SECONDS
+  const seconds = Math.min(maxSeconds, clampGeminiOmniSeconds(request.durationSeconds))
+  const imageParts = images.map((image) => ({
+    type: "image",
+    data: image.bytes.toString("base64"),
+    mime_type: image.mimeType,
+  }))
+  const textPart = {
+    type: "text",
+    text: buildGeminiPrompt(request.prompt, request.imageMode, images.length),
+  }
+  const task =
+    request.imageMode === "first_frame"
+      ? "image_to_video"
+      : request.imageMode === "reference" && images.length > 0
+        ? "reference_to_video"
+        : request.imageMode === "reference"
+          ? "text_to_video"
+          : null
   const body = {
     model: GEMINI_OMNI_MODEL,
     background: true,
-    input: [
-      {
-        type: "image",
-        data: image.bytes.toString("base64"),
-        mime_type: image.mimeType,
-      },
-      { type: "text", text: request.prompt.trim() },
-    ],
-    generation_config: {
-      video_config: { task: "image_to_video" },
-    },
+    input:
+      request.imageMode === "reference"
+        ? [textPart, ...imageParts]
+        : [...imageParts, textPart],
+    ...(task
+      ? { generation_config: { video_config: { task } } }
+      : {}),
     response_format: {
       type: "video",
       aspect_ratio: toOmniAspect(request.aspectRatio),
