@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   ClapperboardIcon,
+  FilmIcon,
   LayoutGridIcon,
   MenuIcon,
   UsersIcon,
@@ -28,6 +29,10 @@ const VIDEO_NAV: NavItem[] = [
   { href: "/video/avatars", label: "Library", icon: UsersIcon, exact: false },
 ]
 
+const ADS_NAV: NavItem[] = [
+  { href: "/ads", label: "Campaigns", icon: FilmIcon, exact: false },
+]
+
 export function MobileNavMenu() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
@@ -35,7 +40,9 @@ export function MobileNavMenu() {
     ? "organizer"
     : pathname.startsWith("/video")
       ? "video"
-      : null
+      : pathname.startsWith("/ads")
+        ? "ads"
+        : null
 
   useEffect(() => {
     setOpen(false)
@@ -46,7 +53,9 @@ export function MobileNavMenu() {
   const items: NavItem[] =
     section === "organizer"
       ? ORGANIZER_NAV.map((item) => ({ ...item, exact: false }))
-      : VIDEO_NAV
+      : section === "ads"
+        ? ADS_NAV
+        : VIDEO_NAV
 
   return (
     <div className="relative md:hidden">
@@ -70,7 +79,13 @@ export function MobileNavMenu() {
             onClick={() => setOpen(false)}
           />
           <nav
-            aria-label={section === "organizer" ? "Organizer" : "Video"}
+            aria-label={
+              section === "organizer"
+                ? "Organizer"
+                : section === "ads"
+                  ? "Ad Studio"
+                  : "Video"
+            }
             className="absolute right-0 top-full z-50 mt-2 w-60 rounded-xl border bg-background p-2 shadow-lg"
           >
             <Link

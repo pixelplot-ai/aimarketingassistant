@@ -10,6 +10,8 @@ const PUBLIC_PREFIXES = [
   "/auth/callback",
   "/api/webhooks/byteplus",
   "/api/webhooks/gemini",
+  "/api/webhooks/ads-gemini",
+  "/api/webhooks/ads-render",
   "/api/webhooks/visual-validate",
 ]
 

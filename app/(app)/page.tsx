@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ClapperboardIcon, FolderKanbanIcon } from "lucide-react"
+import { ClapperboardIcon, FilmIcon, FolderKanbanIcon } from "lucide-react"
 
 import {
   Card,
@@ -25,6 +25,13 @@ const MODULES = [
     title: "Video testing",
     description: "Generate and review Seedance videos and avatar assets.",
     icon: ClapperboardIcon,
+  },
+  {
+    href: "/ads",
+    title: "Ad Studio",
+    description:
+      "Create brand-adapted short video ads (up to 35s) from a product or service URL.",
+    icon: FilmIcon,
   },
 ] as const
 

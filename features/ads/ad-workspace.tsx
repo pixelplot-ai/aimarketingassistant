@@ -1,0 +1,716 @@
+"use client"
+
+import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
+import { ArrowLeftIcon, CheckIcon, Loader2Icon } from "lucide-react"
+import { toast } from "sonner"
+
+import { buttonVariants } from "@/components/ui/button"
+import { StepBrandAssets } from "@/features/ads/step-brand-assets"
+import { StepConcept } from "@/features/ads/step-concept"
+import { StepFrames } from "@/features/ads/step-frames"
+import { StepOptions } from "@/features/ads/step-options"
+import { StepRender } from "@/features/ads/step-render"
+import { StepScriptShots } from "@/features/ads/step-script-shots"
+import { StepVideos } from "@/features/ads/step-videos"
+import type { AdAssetKind, AdOmniMode } from "@/lib/ads/constants"
+import type { AdConcept, AdSettings, BrandBrief } from "@/lib/ads/schemas"
+import type { AdProjectDetail } from "@/lib/ads/types"
+import { cn } from "@/lib/utils"
+
+const STEPS = [
+  { id: 1, label: "Brand" },
+  { id: 2, label: "Style" },
+  { id: 3, label: "Concept" },
+  { id: 4, label: "Script" },
+  { id: 5, label: "Board" },
+  { id: 6, label: "Video" },
+  { id: 7, label: "Render" },
+] as const
+
+function initialStepForProject(detail: AdProjectDetail): number {
+  if (detail.project.final_video_url || detail.latestRenderJob) return 7
+  const shots = detail.scenes.flatMap((s) => s.shots)
+  if (shots.some((s) => s.video_status !== "pending")) return 6
+  if (shots.some((s) => s.image_status !== "pending")) return 5
+  if (shots.length > 0) return 4
+  if (detail.project.concept) return 3
+  return 1
+}
+
+export function AdWorkspace({ projectId }: { projectId: string }) {
+  const [detail, setDetail] = useState<AdProjectDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [step, setStep] = useState(1)
+  const [saving, setSaving] = useState(false)
+  const [generatingConcept, setGeneratingConcept] = useState(false)
+  const [generatingPlan, setGeneratingPlan] = useState(false)
+  const [savingShotId, setSavingShotId] = useState<string | null>(null)
+  const [savingPlateId, setSavingPlateId] = useState<string | null>(null)
+  const [generatingFrames, setGeneratingFrames] = useState(false)
+  const [regeneratingFrameShotId, setRegeneratingFrameShotId] = useState<
+    string | null
+  >(null)
+  const [regeneratingDecorId, setRegeneratingDecorId] = useState<string | null>(
+    null,
+  )
+  const [regeneratingCharacterId, setRegeneratingCharacterId] = useState<
+    string | null
+  >(null)
+  const [startingVideos, setStartingVideos] = useState(false)
+  const [regeneratingVideoShotId, setRegeneratingVideoShotId] = useState<
+    string | null
+  >(null)
+  const [rendering, setRendering] = useState(false)
+
+  const fetchDetail = useCallback(
+    async (withReconcile = false, pickInitialStep = false) => {
+      const endpoint = withReconcile
+        ? `/api/ads/projects/${projectId}/status`
+        : `/api/ads/projects/${projectId}`
+      const res = await fetch(endpoint)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to load campaign")
+      const next = data as AdProjectDetail
+      setDetail(next)
+      if (pickInitialStep) {
+        setStep(initialStepForProject(next))
+      }
+    },
+    [projectId],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadInitial() {
+      try {
+        const res = await fetch(`/api/ads/projects/${projectId}`)
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || "Failed to load campaign")
+        if (cancelled) return
+        const next = data as AdProjectDetail
+        setDetail(next)
+        setStep(initialStepForProject(next))
+      } catch (err) {
+        if (!cancelled) {
+          toast.error(
+            err instanceof Error ? err.message : "Could not load campaign",
+          )
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void loadInitial()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  const hasActiveRemoteJobs = Boolean(
+    detail?.scenes
+      .flatMap((s) => s.shots)
+      .some(
+        (shot) =>
+          shot.video_status === "queued" || shot.video_status === "processing",
+      ) ||
+      detail?.latestRenderJob?.status === "queued" ||
+      detail?.latestRenderJob?.status === "processing",
+  )
+
+  useEffect(() => {
+    if (!hasActiveRemoteJobs) return
+    const timer = setInterval(() => {
+      void fetchDetail(true, false).catch(() => {
+        // Ignore transient polling failures
+      })
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [hasActiveRemoteJobs, fetchDetail])
+
+  async function patchProject(payload: Record<string, unknown>) {
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/ads/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Save failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Saved.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed")
+      throw err
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleSaveBrandAndAssets(payload: {
+    title: string
+    brandBrief: BrandBrief
+    assetUpdates: Array<{
+      id: string
+      kind: AdAssetKind
+      label: string
+      isSelected: boolean
+    }>
+  }) {
+    await patchProject(payload)
+  }
+
+  async function handleSaveSettings(settings: AdSettings) {
+    await patchProject({ settings })
+  }
+
+  async function handleGenerateConcept(
+    settings?: AdSettings,
+    options?: { shuffle?: boolean },
+  ) {
+    setGeneratingConcept(true)
+    try {
+      if (settings) {
+        await patchProject({ settings })
+      }
+      const res = await fetch(`/api/ads/projects/${projectId}/concept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shuffle: Boolean(options?.shuffle) }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Concept generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success(
+        options?.shuffle
+          ? "New creative angle generated."
+          : "Concept generated.",
+      )
+      setStep(3)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not generate concept",
+      )
+    } finally {
+      setGeneratingConcept(false)
+    }
+  }
+
+  async function handleSaveConcept(concept: AdConcept) {
+    await patchProject({ concept })
+  }
+
+  async function handleGeneratePlanFromConcept(concept: AdConcept) {
+    setGeneratingPlan(true)
+    try {
+      await patchProject({ concept })
+      const res = await fetch(`/api/ads/projects/${projectId}/plan`, {
+        method: "POST",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Script generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Script generated.")
+      setStep(4)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not generate script",
+      )
+    } finally {
+      setGeneratingPlan(false)
+    }
+  }
+
+  async function handleSaveShot(
+    shotId: string,
+    patch: {
+      durationSec?: number
+      omniMode?: AdOmniMode
+      includeProductPhoto?: boolean
+      cameraMovement?: string
+      imagePrompt?: string
+      endImagePrompt?: string | null
+      imagePrompts?: string[]
+      videoPrompt?: string
+      audioDirection?: string
+      overlayText?: string
+      audioVolume?: number
+      refAssetIds?: string[]
+      seed?: number | null
+    },
+  ) {
+    setSavingShotId(shotId)
+    try {
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/shots/${shotId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Shot update failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Shot saved.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Shot update failed")
+      throw err
+    } finally {
+      setSavingShotId(null)
+    }
+  }
+
+  async function handleSaveDecorPrompt(decorId: string, imagePrompt: string) {
+    setSavingPlateId(decorId)
+    try {
+      await patchProject({ sceneDecors: [{ id: decorId, imagePrompt }] })
+    } finally {
+      setSavingPlateId(null)
+    }
+  }
+
+  async function handleSaveCharacterPrompt(
+    characterId: string,
+    imagePrompt: string,
+  ) {
+    setSavingPlateId(characterId)
+    try {
+      await patchProject({
+        sceneCharacters: [{ id: characterId, imagePrompt }],
+      })
+    } finally {
+      setSavingPlateId(null)
+    }
+  }
+
+  async function handleGenerateAllFrames(options?: {
+    regenerateDecors?: boolean
+    regenerateCharacters?: boolean
+    regenerateCharacterSheet?: boolean
+  }) {
+    setGeneratingFrames(true)
+    try {
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/frames/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(options ?? {}),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Frame generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Storyboard generated.")
+      setStep(5)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Frame generation failed",
+      )
+    } finally {
+      setGeneratingFrames(false)
+    }
+  }
+
+  async function handleRegenerateDecor(decorId: string, imagePrompt: string) {
+    setRegeneratingDecorId(decorId)
+    try {
+      await patchProject({ sceneDecors: [{ id: decorId, imagePrompt }] })
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/frames/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decorId }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Decor regeneration failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Decor regenerated.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Decor regeneration failed",
+      )
+    } finally {
+      setRegeneratingDecorId(null)
+    }
+  }
+
+  async function handleRegenerateCharacter(
+    characterId: string,
+    imagePrompt: string,
+  ) {
+    setRegeneratingCharacterId(characterId)
+    try {
+      await patchProject({
+        sceneCharacters: [{ id: characterId, imagePrompt }],
+      })
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/frames/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok)
+        throw new Error(data.error || "Character regeneration failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Character regenerated.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Character regeneration failed",
+      )
+    } finally {
+      setRegeneratingCharacterId(null)
+    }
+  }
+
+  async function handleRegenerateShotFrame(
+    shotId: string,
+    imagePrompts: string[],
+  ) {
+    setRegeneratingFrameShotId(shotId)
+    try {
+      await handleSaveShot(shotId, { imagePrompts })
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/frames/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shotId }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Frame regeneration failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Shot regenerated.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Frame regeneration failed",
+      )
+    } finally {
+      setRegeneratingFrameShotId(null)
+    }
+  }
+
+  async function handleAnimateAllVideos() {
+    setStartingVideos(true)
+    try {
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/videos/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Video generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Video clips started.")
+      setStep(6)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not start videos",
+      )
+    } finally {
+      setStartingVideos(false)
+    }
+  }
+
+  async function handleRegenerateSingleVideo(
+    shotId: string,
+    patch: {
+      omniMode: AdOmniMode
+      videoPrompt: string
+      audioDirection: string
+      seed: number | null
+    },
+  ) {
+    setRegeneratingVideoShotId(shotId)
+    try {
+      await handleSaveShot(shotId, patch)
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/videos/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shotId }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Clip regeneration failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Clip queued.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Clip regeneration failed",
+      )
+    } finally {
+      setRegeneratingVideoShotId(null)
+    }
+  }
+
+  async function handleStartRender() {
+    setRendering(true)
+    try {
+      const res = await fetch(`/api/ads/projects/${projectId}/render`, {
+        method: "POST",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Final render failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Final render started.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Final render failed")
+    } finally {
+      setRendering(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 py-12 text-xs text-muted-foreground">
+        <Loader2Icon className="size-4 animate-spin" />
+        Loading workspace...
+      </div>
+    )
+  }
+
+  if (!detail) {
+    return (
+      <div className="flex flex-col items-start gap-3 py-12">
+        <p className="text-sm text-muted-foreground">Campaign not found.</p>
+        <Link
+          href="/ads"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          Back to campaigns
+        </Link>
+      </div>
+    )
+  }
+
+  const hasConcept = Boolean(detail.project.concept)
+  const allShots = detail.scenes.flatMap((s) => s.shots)
+  const hasScenes = allShots.length > 0
+  const hasFrames = allShots.some((s) => s.image_status === "ready")
+  const hasVideos = allShots.some((s) => s.video_status === "succeeded")
+  const hasRender = Boolean(detail.project.final_video_url)
+
+  const selectedLogoUrl =
+    detail.assets.find((a) => a.is_selected && a.kind === "brand_logo")
+      ?.signed_url ?? null
+
+  function isStepDone(id: number): boolean {
+    if (id === 1) return Boolean(detail?.project.brand_brief.brandName)
+    if (id === 2) return hasConcept
+    if (id === 3) return hasScenes
+    if (id === 4) return hasFrames
+    if (id === 5) return hasVideos
+    if (id === 6) return hasRender
+    return hasRender
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 pb-6">
+      {/* Unified compact sticky top studio bar */}
+      <header className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card/90 px-3 py-2 shadow-2xs ring-1 ring-border/60 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link
+            href="/ads"
+            aria-label="Back to campaigns"
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <ArrowLeftIcon className="size-4" />
+          </Link>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="max-w-52 truncate text-sm font-semibold tracking-tight sm:max-w-64">
+                {detail.project.title}
+              </h1>
+              <span className="hidden items-center gap-1 rounded-md bg-secondary/80 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+                {detail.project.settings.aspectRatio} · ~
+                {detail.project.settings.targetDurationSec}s ·{" "}
+                {detail.project.settings.language.toUpperCase()}
+              </span>
+              {hasActiveRemoteJobs ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                  <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+                  Live
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <nav
+          aria-label="Ad workflow steps"
+          className="flex items-center gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5"
+        >
+          {STEPS.map((s) => {
+            const disabled = s.id >= 4 && !hasScenes
+            const active = step === s.id
+            const done = !active && isStepDone(s.id)
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => setStep(s.id)}
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
+                  active
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:bg-card/80 hover:text-foreground",
+                  disabled && "cursor-not-allowed opacity-40 hover:bg-transparent",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-4 items-center justify-center rounded-full text-[10px] font-semibold",
+                    active
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : done
+                        ? "bg-emerald-500/15 text-emerald-700"
+                        : "bg-background/80 text-muted-foreground",
+                  )}
+                >
+                  {done ? <CheckIcon className="size-2.5" /> : s.id}
+                </span>
+                <span>{s.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      </header>
+
+      {step === 1 ? (
+        <StepBrandAssets
+          key={`brand-${detail.assets.length}-${detail.project.updated_at}`}
+          projectId={projectId}
+          title={detail.project.title}
+          brandBrief={detail.project.brand_brief}
+          assets={detail.assets}
+          saving={saving}
+          onSave={handleSaveBrandAndAssets}
+          onAssetsChanged={() => fetchDetail(false, false)}
+          onNext={() => setStep(2)}
+        />
+      ) : null}
+
+      {step === 2 ? (
+        <StepOptions
+          projectId={projectId}
+          brandBrief={detail.project.brand_brief}
+          settings={detail.project.settings}
+          saving={saving}
+          generatingConcept={generatingConcept}
+          hasExistingConcept={hasConcept}
+          onSaveSettings={handleSaveSettings}
+          onGenerateConcept={handleGenerateConcept}
+          onRecommended={setDetail}
+        />
+      ) : null}
+
+      {step === 3 ? (
+        <StepConcept
+          key={`concept-${detail.project.updated_at}`}
+          concept={detail.project.concept}
+          creativeRecipe={detail.project.creative_recipe}
+          assets={detail.assets}
+          targetDurationSec={detail.project.settings.targetDurationSec}
+          enableEndCard={detail.project.settings.enableEndCard}
+          saving={saving}
+          generatingConcept={generatingConcept}
+          generatingPlan={generatingPlan}
+          hasExistingScenes={hasScenes}
+          onSaveConcept={handleSaveConcept}
+          onRegenerateConcept={(shuffle) =>
+            handleGenerateConcept(undefined, { shuffle })
+          }
+          onGeneratePlanFromConcept={handleGeneratePlanFromConcept}
+        />
+      ) : null}
+
+      {step === 4 ? (
+        <StepScriptShots
+          key={`script-${detail.scenes.length}-${detail.project.updated_at}`}
+          scenes={detail.scenes}
+          decors={detail.decors}
+          characters={detail.characters}
+          savingShotId={savingShotId}
+          savingPlateId={savingPlateId}
+          generatingFrames={generatingFrames}
+          onSaveShot={handleSaveShot}
+          onSaveDecorPrompt={handleSaveDecorPrompt}
+          onSaveCharacterPrompt={handleSaveCharacterPrompt}
+          onGenerateAllFrames={() => handleGenerateAllFrames()}
+        />
+      ) : null}
+
+      {step === 5 ? (
+        <StepFrames
+          scenes={detail.scenes}
+          decors={detail.decors}
+          characters={detail.characters}
+          assets={detail.assets}
+          aspectRatio={detail.project.settings.aspectRatio}
+          logoUrl={selectedLogoUrl}
+          logoPosition={detail.project.settings.logoPosition}
+          hasPresenter={detail.project.settings.hasPresenter}
+          generatingFrames={generatingFrames}
+          regeneratingShotId={regeneratingFrameShotId}
+          regeneratingDecorId={regeneratingDecorId}
+          regeneratingCharacterId={regeneratingCharacterId}
+          startingVideos={startingVideos}
+          onGenerateAllFrames={handleGenerateAllFrames}
+          onRegenerateDecor={handleRegenerateDecor}
+          onRegenerateCharacter={handleRegenerateCharacter}
+          onRegenerateShotFrame={handleRegenerateShotFrame}
+          onAnimateAllVideos={handleAnimateAllVideos}
+        />
+      ) : null}
+
+      {step === 6 ? (
+        <StepVideos
+          scenes={detail.scenes}
+          aspectRatio={detail.project.settings.aspectRatio}
+          logoUrl={selectedLogoUrl}
+          logoPosition={detail.project.settings.logoPosition}
+          startingVideos={startingVideos}
+          regeneratingShotId={regeneratingVideoShotId}
+          onAnimateAllVideos={handleAnimateAllVideos}
+          onRegenerateSingleVideo={handleRegenerateSingleVideo}
+          onUpdateVolume={async (shotId, audioVolume) => {
+            await handleSaveShot(shotId, { audioVolume })
+          }}
+          onProceedToRender={() => setStep(7)}
+        />
+      ) : null}
+
+      {step === 7 ? (
+        <StepRender
+          title={detail.project.title}
+          brandBrief={detail.project.brand_brief}
+          settings={detail.project.settings}
+          scenes={detail.scenes}
+          finalVideoUrl={detail.project.final_video_url}
+          latestRenderJob={detail.latestRenderJob}
+          rendering={rendering}
+          onSaveOverlaySettings={async (patch) => {
+            await patchProject({
+              settings: { ...detail.project.settings, ...patch },
+            })
+          }}
+          onStartRender={handleStartRender}
+        />
+      ) : null}
+    </div>
+  )
+}
