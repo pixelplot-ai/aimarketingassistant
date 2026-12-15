@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server"
 
-import { AD_SHOT_CONCEPT_MAX_SEC, AD_SHOT_MIN_SEC } from "@/lib/ads/constants"
+import {
+  AD_SHOT_FIRST_LAST_MAX_SEC,
+  AD_SHOT_MAX_SEC,
+  AD_SHOT_MIN_SEC,
+} from "@/lib/ads/constants"
 import { patchAdShotSchema } from "@/lib/ads/schemas"
 import { requireAdminUser } from "@/lib/organizer/auth"
 import { loadAdProjectDetail } from "@/services/ads/project-loader"
@@ -40,11 +44,14 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Shot not found" }, { status: 404 })
     }
 
+    const nextMode = parsed.data.omniMode ?? currentShot.omni_mode
+    const maxDuration =
+      nextMode === "first_last" ? AD_SHOT_FIRST_LAST_MAX_SEC : AD_SHOT_MAX_SEC
     const nextDuration = parsed.data.durationSec ?? currentShot.duration_sec
-    if (nextDuration < AD_SHOT_MIN_SEC || nextDuration > AD_SHOT_CONCEPT_MAX_SEC) {
+    if (nextDuration < AD_SHOT_MIN_SEC || nextDuration > maxDuration) {
       return NextResponse.json(
         {
-          error: `Shot duration must be between ${AD_SHOT_MIN_SEC}s and ${AD_SHOT_CONCEPT_MAX_SEC}s.`,
+          error: `Shot duration must be between ${AD_SHOT_MIN_SEC}s and ${maxDuration}s.`,
         },
         { status: 400 },
       )

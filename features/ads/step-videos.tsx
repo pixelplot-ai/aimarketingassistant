@@ -22,6 +22,9 @@ import {
   AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_OMNI_MODE_LABELS,
   AD_OMNI_MODES,
+  AD_SHOT_FIRST_LAST_MAX_SEC,
+  AD_SHOT_MAX_SEC,
+  AD_SHOT_MIN_SEC,
   type AdAspectRatio,
   type AdLogoPosition,
   type AdOmniMode,
@@ -42,6 +45,7 @@ interface StepVideosProps {
     shotId: string,
     patch: {
       omniMode: AdOmniMode
+      durationSec: number
       videoPrompt: string
       audioDirection: string
       seed: number | null
@@ -79,6 +83,7 @@ export function StepVideos({
       string,
       {
         omniMode: AdOmniMode
+        durationSec: number
         videoPrompt: string
         audioDirection: string
         seed: string
@@ -93,6 +98,7 @@ export function StepVideos({
     return (
       drafts[shot.id] ?? {
         omniMode: shot.omni_mode,
+        durationSec: shot.duration_sec,
         videoPrompt: shot.video_prompt,
         audioDirection: shot.audio_direction,
         seed: shot.seed != null ? String(shot.seed) : "",
@@ -180,7 +186,7 @@ export function StepVideos({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold">
-                  Shot {shot.order_index + 1} · {shot.duration_sec}s
+                  Shot {shot.order_index + 1} · {draft.durationSec}s
                 </span>
                 <span
                   className={cn(
@@ -341,7 +347,38 @@ export function StepVideos({
                     </div>
                   ) : null}
 
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] text-muted-foreground">
+                        Duration
+                      </Label>
+                      <Input
+                        type="number"
+                        className="h-7 text-xs"
+                        min={AD_SHOT_MIN_SEC}
+                        max={
+                          draft.omniMode === "first_last"
+                            ? AD_SHOT_FIRST_LAST_MAX_SEC
+                            : AD_SHOT_MAX_SEC
+                        }
+                        step={1}
+                        value={draft.durationSec}
+                        onChange={(e) => {
+                          const next = Number(e.target.value)
+                          if (!Number.isFinite(next)) return
+                          const max =
+                            draft.omniMode === "first_last"
+                              ? AD_SHOT_FIRST_LAST_MAX_SEC
+                              : AD_SHOT_MAX_SEC
+                          updateDraft(shot, {
+                            durationSec: Math.min(
+                              max,
+                              Math.max(AD_SHOT_MIN_SEC, Math.round(next)),
+                            ),
+                          })
+                        }}
+                      />
+                    </div>
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] text-muted-foreground">
                         Mode
@@ -349,11 +386,17 @@ export function StepVideos({
                       <select
                         className="h-7 rounded-md border-0 bg-card px-1.5 text-[11px] outline-none ring-1 ring-border/60"
                         value={draft.omniMode}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const omniMode = e.target.value as AdOmniMode
+                          const max =
+                            omniMode === "first_last"
+                              ? AD_SHOT_FIRST_LAST_MAX_SEC
+                              : AD_SHOT_MAX_SEC
                           updateDraft(shot, {
-                            omniMode: e.target.value as AdOmniMode,
+                            omniMode,
+                            durationSec: Math.min(draft.durationSec, max),
                           })
-                        }
+                        }}
                       >
                         {AD_OMNI_MODES.map((m) => (
                           <option key={m} value={m}>
@@ -418,6 +461,7 @@ export function StepVideos({
                         : null
                       void onRegenerateSingleVideo(shot.id, {
                         omniMode: draft.omniMode,
+                        durationSec: draft.durationSec,
                         videoPrompt: draft.videoPrompt,
                         audioDirection: draft.audioDirection,
                         seed:

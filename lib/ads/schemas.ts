@@ -16,6 +16,7 @@ import {
   AD_SCENE_ROLES,
   AD_SHOT_CONCEPT_MAX_SEC,
   AD_SHOT_FIRST_LAST_MAX_SEC,
+  AD_SHOT_MAX_SEC,
   AD_SHOT_MIN_SEC,
 } from "@/lib/ads/constants"
 
@@ -326,7 +327,7 @@ export const patchAdShotSchema = z
       .number()
       .int()
       .min(AD_SHOT_MIN_SEC)
-      .max(AD_SHOT_CONCEPT_MAX_SEC)
+      .max(AD_SHOT_MAX_SEC)
       .optional(),
     omniMode: z.enum(AD_OMNI_MODES).optional(),
     includeProductPhoto: z.boolean().optional(),

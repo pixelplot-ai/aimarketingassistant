@@ -434,6 +434,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     shotId: string,
     patch: {
       omniMode: AdOmniMode
+      durationSec: number
       videoPrompt: string
       audioDirection: string
       seed: number | null
