@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   CheckCircle2Icon,
   ClapperboardIcon,
@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   AD_END_CARD_DURATION_SEC,
   AD_LOGO_POSITIONS,
+  AD_SOUNDTRACK_VOLUME_PERCENT,
   type AdLogoPosition,
 } from "@/lib/ads/constants"
 import type { AdSettings, BrandBrief } from "@/lib/ads/schemas"
@@ -41,10 +42,23 @@ interface StepRenderProps {
   soundtrackStatus: "pending" | "generating" | "ready" | "failed"
   soundtrackError: string | null
   soundtrackPrompt: string | null
+  soundtrackDurationSec: number | null
+  soundtrackStartSec: number
+  soundtrackVolume: number
   generatingSoundtrack: boolean
-  onSaveOverlaySettings: (patch: Partial<AdSettings>) => Promise<void>
+  onSaveOverlaySettings: (patch: {
+    settings: Partial<AdSettings>
+    soundtrackDurationSec: number
+    soundtrackStartSec: number
+    soundtrackVolume: number
+  }) => Promise<void>
   onStartRender: () => Promise<void>
-  onGenerateSoundtrack: (musicBedStyle: string) => Promise<void>
+  onGenerateSoundtrack: (input: {
+    musicBedStyle: string
+    durationSec: number
+    startSec: number
+    volume: number
+  }) => Promise<void>
 }
 
 export function StepRender({
@@ -60,6 +74,9 @@ export function StepRender({
   soundtrackStatus,
   soundtrackError,
   soundtrackPrompt,
+  soundtrackDurationSec,
+  soundtrackStartSec,
+  soundtrackVolume,
   generatingSoundtrack,
   onSaveOverlaySettings,
   onStartRender,
@@ -88,6 +105,16 @@ export function StepRender({
   const finalSec =
     totalShotsSec +
     (enableEndCard && !hasBrandingScene ? AD_END_CARD_DURATION_SEC : 0)
+  const [playDuration, setPlayDuration] = useState(
+    soundtrackDurationSec && soundtrackDurationSec > 0
+      ? soundtrackDurationSec
+      : finalSec,
+  )
+  const [playFrom, setPlayFrom] = useState(soundtrackStartSec)
+  const [playVolume, setPlayVolume] = useState(
+    soundtrackVolume ?? AD_SOUNDTRACK_VOLUME_PERCENT,
+  )
+  const soundtrackRef = useRef<HTMLAudioElement>(null)
 
   const isJobRunning =
     rendering ||
@@ -103,11 +130,16 @@ export function StepRender({
 
   async function handleRenderClick() {
     await onSaveOverlaySettings({
-      logoPosition,
-      enableSubtitles,
-      enableEndCard,
-      offerText,
-      ctaText,
+      settings: {
+        logoPosition,
+        enableSubtitles,
+        enableEndCard,
+        offerText,
+        ctaText,
+      },
+      soundtrackDurationSec: playDuration,
+      soundtrackStartSec: playFrom,
+      soundtrackVolume: playVolume,
     })
     await onStartRender()
   }
@@ -242,13 +274,95 @@ export function StepRender({
             placeholder="Instrumental brief in English: instruments, tempo, how the energy moves."
             onChange={(e) => setMusicDraft(e.target.value)}
           />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">
+                Starts at (sec)
+              </Label>
+              <Input
+                className="h-8 text-xs"
+                type="number"
+                min={0}
+                max={600}
+                step={0.5}
+                value={playFrom}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  if (Number.isFinite(next)) {
+                    setPlayFrom(Math.min(600, Math.max(0, next)))
+                  }
+                }}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">
+                Duration (sec)
+              </Label>
+              <Input
+                className="h-8 text-xs"
+                type="number"
+                min={1}
+                max={180}
+                step={0.5}
+                value={playDuration}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  if (Number.isFinite(next)) {
+                    setPlayDuration(Math.min(180, Math.max(1, next)))
+                  }
+                }}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">
+                Volume
+              </Label>
+              <Input
+                className="h-8 text-xs"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={playVolume}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  if (Number.isFinite(next)) {
+                    setPlayVolume(Math.min(100, Math.max(0, next)))
+                  }
+                }}
+              />
+            </div>
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            The file stays whole. Render seeks to this second, plays for this
+            duration, and mixes at this volume (0–100). Voice stays clearer
+            around 30. A requested length over 30s can still come back longer
+            from Lyria.
+          </p>
           {soundtrackReady && soundtrackUrl ? (
             <audio
+              ref={soundtrackRef}
               key={soundtrackUrl}
               src={soundtrackUrl}
               controls
-              preload="none"
+              preload="metadata"
               className="h-8 w-full"
+              onPlay={() => {
+                const audio = soundtrackRef.current
+                if (!audio) return
+                audio.volume = Math.min(1, Math.max(0, playVolume / 100))
+                const end = playFrom + playDuration
+                if (audio.currentTime < playFrom || audio.currentTime >= end) {
+                  audio.currentTime = playFrom
+                }
+              }}
+              onTimeUpdate={() => {
+                const audio = soundtrackRef.current
+                if (!audio) return
+                if (audio.currentTime >= playFrom + playDuration) {
+                  audio.pause()
+                }
+              }}
             />
           ) : null}
           {soundtrackStale ? (
@@ -267,7 +381,12 @@ export function StepRender({
               className="flex-1"
               disabled={generatingSoundtrack || allShots.length === 0}
               onClick={() => {
-                void onGenerateSoundtrack(musicBrief)
+                void onGenerateSoundtrack({
+                  musicBedStyle: musicBrief,
+                  durationSec: playDuration,
+                  startSec: playFrom,
+                  volume: playVolume,
+                })
                   .then(() => setMusicDraft(null))
                   .catch(() => {
                     // The parent already surfaced the error.

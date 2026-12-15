@@ -29,7 +29,7 @@ export async function POST(_request: Request, context: RouteContext) {
     const { data: project, error: projErr } = await admin
       .from("ad_projects")
       .select(
-        "id, user_id, brand_brief, settings, soundtrack_path, soundtrack_status",
+        "id, user_id, brand_brief, settings, soundtrack_path, soundtrack_status, soundtrack_duration_sec, soundtrack_start_sec, soundtrack_volume",
       )
       .eq("id", projectId)
       .eq("user_id", auth.user.id)
@@ -125,6 +125,11 @@ export async function POST(_request: Request, context: RouteContext) {
           project.soundtrack_status === "ready"
             ? (project.soundtrack_path as string | null)
             : null,
+        soundtrackDurationSec: Number(project.soundtrack_duration_sec) || null,
+        soundtrackStartSec: Number(project.soundtrack_start_sec) || 0,
+        soundtrackVolume: Number.isFinite(Number(project.soundtrack_volume))
+          ? Number(project.soundtrack_volume)
+          : 32,
       })
 
       const started = await startJson2VideoRender(manifest)

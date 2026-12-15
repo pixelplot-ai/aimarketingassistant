@@ -102,6 +102,18 @@ export async function PATCH(request: Request, context: RouteContext) {
         ...parsed.data.soundBible,
       })
     }
+    if (parsed.data.soundtrackDurationSec !== undefined) {
+      updates.soundtrack_duration_sec =
+        Math.round(parsed.data.soundtrackDurationSec * 10) / 10
+    }
+    if (parsed.data.soundtrackStartSec !== undefined) {
+      updates.soundtrack_start_sec =
+        Math.round(parsed.data.soundtrackStartSec * 10) / 10
+    }
+    if (parsed.data.soundtrackVolume !== undefined) {
+      updates.soundtrack_volume =
+        Math.round(parsed.data.soundtrackVolume * 10) / 10
+    }
     if (parsed.data.concept !== undefined) {
       updates.concept = parsed.data.concept
     }

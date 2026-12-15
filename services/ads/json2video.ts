@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import {
   AD_END_CARD_DURATION_SEC,
   AD_JSON2VIDEO_TRANSITION_STYLES,
-  AD_SOUNDTRACK_MIX_VOLUME,
+  AD_SOUNDTRACK_VOLUME_PERCENT,
   type AdAspectRatio,
   type AdLogoPosition,
 } from "@/lib/ads/constants"
@@ -119,6 +119,9 @@ export async function buildJson2VideoManifest(input: {
   brandingSceneIds?: Set<string>
   logoPath: string | null
   soundtrackPath?: string | null
+  soundtrackDurationSec?: number | null
+  soundtrackStartSec?: number | null
+  soundtrackVolume?: number | null
 }): Promise<Record<string, unknown>> {
   const { width, height } = dimensionsForAspect(input.settings.aspectRatio)
   const logoUrl = input.logoPath
@@ -255,13 +258,30 @@ export async function buildJson2VideoManifest(input: {
   if (input.soundtrackPath) {
     const soundtrackUrl = await signAdPath(input.soundtrackPath, 60 * 60 * 6)
     if (soundtrackUrl) {
+      const playDuration = Number(input.soundtrackDurationSec)
+      const startSec = Number(input.soundtrackStartSec)
+      const volumePercent = Number(input.soundtrackVolume)
+      const volume = Number.isFinite(volumePercent)
+        ? Math.min(1, Math.max(0, volumePercent / 100))
+        : AD_SOUNDTRACK_VOLUME_PERCENT / 100
+      const duration =
+        Number.isFinite(playDuration) && playDuration > 0
+          ? Math.round(playDuration * 10) / 10
+          : -2
+      const seek =
+        Number.isFinite(startSec) && startSec > 0
+          ? Math.round(startSec * 10) / 10
+          : 0
+      const fadeOut =
+        duration > 0 ? Math.min(1.2, Math.max(0.3, duration / 4)) : 1.2
       movieElements.push({
         type: "audio",
         src: soundtrackUrl,
-        volume: AD_SOUNDTRACK_MIX_VOLUME,
-        duration: -2,
-        "fade-in": 0.4,
-        "fade-out": 1.2,
+        volume,
+        duration,
+        ...(seek > 0 ? { seek } : {}),
+        "fade-in": Math.min(0.4, fadeOut),
+        "fade-out": fadeOut,
       })
     }
   }

@@ -478,13 +478,23 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
-  async function handleGenerateSoundtrack(brief: string) {
+  async function handleGenerateSoundtrack(input: {
+    musicBedStyle: string
+    durationSec: number
+    startSec: number
+    volume: number
+  }) {
     setGeneratingSoundtrack(true)
     try {
       const res = await fetch(`/api/ads/projects/${projectId}/soundtrack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ musicBedStyle: brief }),
+        body: JSON.stringify({
+          musicBedStyle: input.musicBedStyle,
+          durationSec: input.durationSec,
+          startSec: input.startSec,
+          volume: input.volume,
+        }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Soundtrack generation failed")
@@ -768,10 +778,16 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           soundtrackStatus={detail.project.soundtrack_status}
           soundtrackError={detail.project.soundtrack_error}
           soundtrackPrompt={detail.project.soundtrack_prompt}
+          soundtrackDurationSec={detail.project.soundtrack_duration_sec}
+          soundtrackStartSec={detail.project.soundtrack_start_sec}
+          soundtrackVolume={detail.project.soundtrack_volume}
           generatingSoundtrack={generatingSoundtrack}
           onSaveOverlaySettings={async (patch) => {
             await patchProject({
-              settings: { ...detail.project.settings, ...patch },
+              settings: { ...detail.project.settings, ...patch.settings },
+              soundtrackDurationSec: patch.soundtrackDurationSec,
+              soundtrackStartSec: patch.soundtrackStartSec,
+              soundtrackVolume: patch.soundtrackVolume,
             })
           }}
           onStartRender={handleStartRender}

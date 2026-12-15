@@ -48,6 +48,8 @@ export interface AdProjectRow {
   soundtrack_status: AdSoundtrackStatus
   soundtrack_error: string | null
   soundtrack_duration_sec: number | null
+  soundtrack_start_sec: number
+  soundtrack_volume: number
   soundtrack_prompt: string | null
   error: string | null
   created_at: string

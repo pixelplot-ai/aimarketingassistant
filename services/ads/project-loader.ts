@@ -1,6 +1,7 @@
 import {
   AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_SOUNDTRACK_STATUSES,
+  AD_SOUNDTRACK_VOLUME_PERCENT,
   type AdSoundtrackStatus,
   type AdTransitionStyle,
 } from "@/lib/ads/constants"
@@ -113,6 +114,12 @@ export async function loadAdProjectDetail(input: {
     soundtrack_duration_sec: Number.isFinite(soundtrackDuration)
       ? soundtrackDuration
       : null,
+    soundtrack_start_sec: Number.isFinite(Number(projectRow.soundtrack_start_sec))
+      ? Number(projectRow.soundtrack_start_sec)
+      : 0,
+    soundtrack_volume: Number.isFinite(Number(projectRow.soundtrack_volume))
+      ? Number(projectRow.soundtrack_volume)
+      : AD_SOUNDTRACK_VOLUME_PERCENT,
     soundtrack_prompt:
       typeof projectRow.soundtrack_prompt === "string"
         ? projectRow.soundtrack_prompt

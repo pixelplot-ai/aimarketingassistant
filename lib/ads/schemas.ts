@@ -284,6 +284,9 @@ export const patchAdProjectSchema = z.object({
   settings: adSettingsSchema.partial().optional(),
   visualBible: visualBibleSchema.partial().optional(),
   soundBible: soundBibleSchema.partial().optional(),
+  soundtrackDurationSec: z.number().finite().min(1).max(180).optional(),
+  soundtrackStartSec: z.number().finite().min(0).max(600).optional(),
+  soundtrackVolume: z.number().finite().min(0).max(100).optional(),
   concept: adConceptSchema.nullable().optional(),
   sceneDecors: z
     .array(

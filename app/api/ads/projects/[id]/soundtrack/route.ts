@@ -26,6 +26,17 @@ type RouteContext = {
   params: Promise<{ id: string }>
 }
 
+function readSeconds(
+  value: unknown,
+  min: number,
+  max: number,
+): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return null
+  return Math.round(Math.min(max, Math.max(min, parsed)) * 10) / 10
+}
+
 export async function POST(request: Request, context: RouteContext) {
   const auth = await requireAdminUser()
   if ("error" in auth) return auth.error
@@ -36,13 +47,19 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params
     projectId = id
-    const json = await request.json().catch(() => ({}))
+    const json = (await request.json().catch(() => ({}))) as {
+      musicBedStyle?: unknown
+      durationSec?: unknown
+      startSec?: unknown
+      volume?: unknown
+    }
     const briefOverride =
-      json &&
-      typeof json === "object" &&
-      typeof (json as { musicBedStyle?: unknown }).musicBedStyle === "string"
-        ? (json as { musicBedStyle: string }).musicBedStyle.trim().slice(0, 2000)
+      typeof json.musicBedStyle === "string"
+        ? json.musicBedStyle.trim().slice(0, 2000)
         : ""
+    const requestedDuration = readSeconds(json.durationSec, 1, 180)
+    const requestedStart = readSeconds(json.startSec, 0, 600)
+    const requestedVolume = readSeconds(json.volume, 0, 100)
 
     const { data: project, error: projErr } = await admin
       .from("ad_projects")
@@ -134,7 +151,7 @@ export async function POST(request: Request, context: RouteContext) {
         transitionDurationSec: Number(shot.transition_duration_sec) || 0.35,
       }
     })
-    const durationSec = assembledMovieDurationSec(beats)
+    const durationSec = requestedDuration ?? assembledMovieDurationSec(beats)
     const { prompt, model } = buildSoundtrackPrompt({
       brief,
       durationSec,
@@ -151,6 +168,11 @@ export async function POST(request: Request, context: RouteContext) {
       .update({
         sound_bible: nextSoundBible,
         soundtrack_error: null,
+        soundtrack_duration_sec: durationSec,
+        soundtrack_start_sec: requestedStart ?? 0,
+        ...(requestedVolume !== null
+          ? { soundtrack_volume: requestedVolume }
+          : {}),
       })
       .eq("id", projectId)
 
@@ -197,6 +219,10 @@ export async function POST(request: Request, context: RouteContext) {
         soundtrack_status: "ready",
         soundtrack_error: null,
         soundtrack_duration_sec: durationSec,
+        soundtrack_start_sec: requestedStart ?? 0,
+        ...(requestedVolume !== null
+          ? { soundtrack_volume: requestedVolume }
+          : {}),
         soundtrack_prompt: brief,
       })
       .eq("id", projectId)

@@ -8,8 +8,8 @@ export const AD_SHOT_MAX_SEC = 15
 export const AD_SHOT_FIRST_LAST_MAX_SEC = 10
 export const AD_END_CARD_DURATION_SEC = 4
 
-/** json2video gain. Clip audio stays at its own volume (usually 1). */
-export const AD_SOUNDTRACK_MIX_VOLUME = 0.32
+/** 0–100. JSON2Video receives this divided by 100. 32 keeps voice in front. */
+export const AD_SOUNDTRACK_VOLUME_PERCENT = 32
 
 export const AD_SOUNDTRACK_STATUSES = [
   "pending",
