@@ -13,7 +13,11 @@ import { StepOptions } from "@/features/ads/step-options"
 import { StepRender } from "@/features/ads/step-render"
 import { StepScriptShots } from "@/features/ads/step-script-shots"
 import { StepVideos } from "@/features/ads/step-videos"
-import type { AdAssetKind, AdOmniMode } from "@/lib/ads/constants"
+import type {
+  AdAssetKind,
+  AdOmniMode,
+  AdTransitionStyle,
+} from "@/lib/ads/constants"
 import type { AdConcept, AdSettings, BrandBrief } from "@/lib/ads/schemas"
 import type { AdProjectDetail } from "@/lib/ads/types"
 import { cn } from "@/lib/utils"
@@ -62,6 +66,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     string | null
   >(null)
   const [rendering, setRendering] = useState(false)
+  const [generatingSoundtrack, setGeneratingSoundtrack] = useState(false)
 
   const fetchDetail = useCallback(
     async (withReconcile = false, pickInitialStep = false) => {
@@ -236,6 +241,8 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       audioDirection?: string
       overlayText?: string
       audioVolume?: number
+      transitionStyle?: AdTransitionStyle
+      transitionDurationSec?: number
       refAssetIds?: string[]
       seed?: number | null
     },
@@ -456,6 +463,46 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function handleSaveSoundtrackBrief(brief: string) {
+    if (!detail) return
+    setSavingPlateId("soundtrack")
+    try {
+      await patchProject({
+        soundBible: {
+          ...detail.project.sound_bible,
+          musicBedStyle: brief,
+        },
+      })
+    } finally {
+      setSavingPlateId(null)
+    }
+  }
+
+  async function handleGenerateSoundtrack(brief: string) {
+    setGeneratingSoundtrack(true)
+    try {
+      const res = await fetch(`/api/ads/projects/${projectId}/soundtrack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ musicBedStyle: brief }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Soundtrack generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Soundtrack ready.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Soundtrack generation failed",
+      )
+      void fetchDetail(false, false).catch(() => {
+        // The failed status is already stored; a refresh miss is non-blocking.
+      })
+      throw err
+    } finally {
+      setGeneratingSoundtrack(false)
+    }
+  }
+
   async function handleStartRender() {
     setRendering(true)
     try {
@@ -650,6 +697,9 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           onSaveShot={handleSaveShot}
           onSaveDecorPrompt={handleSaveDecorPrompt}
           onSaveCharacterPrompt={handleSaveCharacterPrompt}
+          musicBedStyle={detail.project.sound_bible.musicBedStyle}
+          savingSoundtrack={savingPlateId === "soundtrack"}
+          onSaveSoundtrackBrief={handleSaveSoundtrackBrief}
           onGenerateAllFrames={() => handleGenerateAllFrames()}
         />
       ) : null}
@@ -690,6 +740,16 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           onUpdateVolume={async (shotId, audioVolume) => {
             await handleSaveShot(shotId, { audioVolume })
           }}
+          onUpdateTransition={async (
+            shotId,
+            transitionStyle,
+            transitionDurationSec,
+          ) => {
+            await handleSaveShot(shotId, {
+              transitionStyle,
+              transitionDurationSec,
+            })
+          }}
           onProceedToRender={() => setStep(7)}
         />
       ) : null}
@@ -703,12 +763,19 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           finalVideoUrl={detail.project.final_video_url}
           latestRenderJob={detail.latestRenderJob}
           rendering={rendering}
+          musicBedStyle={detail.project.sound_bible.musicBedStyle}
+          soundtrackUrl={detail.project.soundtrack_url}
+          soundtrackStatus={detail.project.soundtrack_status}
+          soundtrackError={detail.project.soundtrack_error}
+          soundtrackPrompt={detail.project.soundtrack_prompt}
+          generatingSoundtrack={generatingSoundtrack}
           onSaveOverlaySettings={async (patch) => {
             await patchProject({
               settings: { ...detail.project.settings, ...patch },
             })
           }}
           onStartRender={handleStartRender}
+          onGenerateSoundtrack={handleGenerateSoundtrack}
         />
       ) : null}
     </div>

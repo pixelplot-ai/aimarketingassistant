@@ -18,11 +18,14 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ExactLogoOverlay } from "@/features/ads/exact-logo-overlay"
 import {
+  AD_JSON2VIDEO_TRANSITION_LABELS,
+  AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_OMNI_MODE_LABELS,
   AD_OMNI_MODES,
   type AdAspectRatio,
   type AdLogoPosition,
   type AdOmniMode,
+  type AdTransitionStyle,
 } from "@/lib/ads/constants"
 import type { AdSceneRow, AdShotWithUrls } from "@/lib/ads/types"
 import { cn } from "@/lib/utils"
@@ -45,6 +48,11 @@ interface StepVideosProps {
     },
   ) => Promise<void>
   onUpdateVolume: (shotId: string, volume: number) => Promise<void>
+  onUpdateTransition: (
+    shotId: string,
+    transitionStyle: AdTransitionStyle,
+    transitionDurationSec: number,
+  ) => Promise<void>
   onProceedToRender: () => void
 }
 
@@ -58,6 +66,7 @@ export function StepVideos({
   onAnimateAllVideos,
   onRegenerateSingleVideo,
   onUpdateVolume,
+  onUpdateTransition,
   onProceedToRender,
 }: StepVideosProps) {
   const shotsWithScene = scenes.flatMap((scene) =>
@@ -74,6 +83,8 @@ export function StepVideos({
         audioDirection: string
         seed: string
         audioVolume: number
+        transitionStyle: AdTransitionStyle
+        transitionDurationSec: number
       }
     >
   >({})
@@ -86,6 +97,8 @@ export function StepVideos({
         audioDirection: shot.audio_direction,
         seed: shot.seed != null ? String(shot.seed) : "",
         audioVolume: Number(shot.audio_volume ?? 1),
+        transitionStyle: shot.transition_style ?? "fade",
+        transitionDurationSec: Number(shot.transition_duration_sec ?? 0.35),
       }
     )
   }
@@ -151,7 +164,7 @@ export function StepVideos({
       </div>
 
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {shotsWithScene.map(({ scene, shot }) => {
+        {shotsWithScene.map(({ scene, shot }, flatIdx) => {
           const draft = getDraft(shot)
           const isBranding = scene.role === "branding"
           const busy =
@@ -268,6 +281,66 @@ export function StepVideos({
 
               {isOpen ? (
                 <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
+                  {flatIdx > 0 ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="col-span-2 flex flex-col gap-1">
+                        <Label className="text-[10px] text-muted-foreground">
+                          Transition In (JSON2Video)
+                        </Label>
+                        <select
+                          className="h-7 rounded-md border-0 bg-card px-1.5 text-[11px] outline-none ring-1 ring-border/60"
+                          value={draft.transitionStyle}
+                          onChange={(e) => {
+                            const nextStyle = e.target
+                              .value as AdTransitionStyle
+                            updateDraft(shot, { transitionStyle: nextStyle })
+                            void onUpdateTransition(
+                              shot.id,
+                              nextStyle,
+                              draft.transitionDurationSec,
+                            )
+                          }}
+                        >
+                          {AD_JSON2VIDEO_TRANSITION_STYLES.map((st) => (
+                            <option key={st} value={st}>
+                              {AD_JSON2VIDEO_TRANSITION_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label className="text-[10px] text-muted-foreground">
+                          Dur. (s)
+                        </Label>
+                        <Input
+                          type="number"
+                          step={0.05}
+                          min={0.2}
+                          max={0.8}
+                          disabled={draft.transitionStyle === "cut"}
+                          className="h-7 text-xs"
+                          value={draft.transitionDurationSec}
+                          onChange={(e) => {
+                            const n = Number(e.target.value)
+                            if (Number.isFinite(n)) {
+                              const clamped = Math.min(0.8, Math.max(0.2, n))
+                              updateDraft(shot, {
+                                transitionDurationSec: clamped,
+                              })
+                            }
+                          }}
+                          onBlur={() =>
+                            void onUpdateTransition(
+                              shot.id,
+                              draft.transitionStyle,
+                              draft.transitionDurationSec,
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
                   <div className="grid grid-cols-2 gap-1.5">
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] text-muted-foreground">

@@ -1,4 +1,10 @@
 import {
+  AD_JSON2VIDEO_TRANSITION_STYLES,
+  AD_SOUNDTRACK_STATUSES,
+  type AdSoundtrackStatus,
+  type AdTransitionStyle,
+} from "@/lib/ads/constants"
+import {
   adCharacterPlateSchema,
   adConceptSchema,
   adCreativeRecipeSchema,
@@ -85,6 +91,12 @@ export async function loadAdProjectDetail(input: {
         .filter((res) => res.success)
         .map((res) => res.data)
     : []
+  const soundtrackStatus = AD_SOUNDTRACK_STATUSES.includes(
+    projectRow.soundtrack_status as AdSoundtrackStatus,
+  )
+    ? (projectRow.soundtrack_status as AdSoundtrackStatus)
+    : "pending"
+  const soundtrackDuration = Number(projectRow.soundtrack_duration_sec)
   const normalizedProject: AdProjectRow = {
     ...projectRow,
     brand_brief: brandBriefSchema.parse(projectRow.brand_brief ?? {}),
@@ -95,6 +107,16 @@ export async function loadAdProjectDetail(input: {
     scene_characters: parsedCharacters,
     visual_bible: visualBibleSchema.parse(projectRow.visual_bible ?? {}),
     sound_bible: soundBibleSchema.parse(projectRow.sound_bible ?? {}),
+    soundtrack_path: projectRow.soundtrack_path ?? null,
+    soundtrack_status: soundtrackStatus,
+    soundtrack_error: projectRow.soundtrack_error ?? null,
+    soundtrack_duration_sec: Number.isFinite(soundtrackDuration)
+      ? soundtrackDuration
+      : null,
+    soundtrack_prompt:
+      typeof projectRow.soundtrack_prompt === "string"
+        ? projectRow.soundtrack_prompt
+        : null,
   }
 
   const assetsRows = (assetsRes.data ?? []) as AdAssetRow[]
@@ -104,6 +126,7 @@ export async function loadAdProjectDetail(input: {
 
   const [
     finalVideoUrl,
+    soundtrackUrl,
     decorsWithUrls,
     charactersWithUrls,
     assetsWithUrls,
@@ -111,6 +134,7 @@ export async function loadAdProjectDetail(input: {
     renderOutputUrl,
   ] = await Promise.all([
     signAdPath(normalizedProject.final_video_path),
+    signAdPath(normalizedProject.soundtrack_path),
     Promise.all(
       parsedDecors.map(async (decor) => ({
         ...decor,
@@ -164,13 +188,23 @@ export async function loadAdProjectDetail(input: {
           Promise.all(normalizedFramePaths.map((p) => signAdPath(p))),
         ])
 
-        return {
-          ...shot,
-          include_product_photo: shot.include_product_photo ?? true,
-          image_prompts: normalizedPrompts,
-          generated_frame_paths: normalizedFramePaths,
-          audio_volume: Number(shot.audio_volume ?? 1),
-          start_frame_url: startUrl,
+          return {
+            ...shot,
+            include_product_photo: shot.include_product_photo ?? true,
+            image_prompts: normalizedPrompts,
+            generated_frame_paths: normalizedFramePaths,
+            audio_volume: Number(shot.audio_volume ?? 1),
+            transition_style: (
+              AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]
+            ).includes(String(shot.transition_style || ""))
+              ? (shot.transition_style as AdTransitionStyle)
+              : "fade",
+            transition_duration_sec: Number.isFinite(
+              Number(shot.transition_duration_sec),
+            )
+              ? Number(shot.transition_duration_sec)
+              : 0.35,
+            start_frame_url: startUrl,
           end_frame_url: endUrl,
           generated_frame_urls: frameUrls.filter((u): u is string => Boolean(u)),
           video_url: videoUrl,
@@ -214,6 +248,7 @@ export async function loadAdProjectDetail(input: {
     project: {
       ...normalizedProject,
       final_video_url: finalVideoUrl,
+      soundtrack_url: soundtrackUrl,
     },
     decors: decorsWithUrls,
     characters: charactersWithUrls,

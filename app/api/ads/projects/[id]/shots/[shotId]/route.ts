@@ -93,6 +93,12 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (parsed.data.audioVolume !== undefined) {
       updates.audio_volume = parsed.data.audioVolume
     }
+    if (parsed.data.transitionStyle !== undefined) {
+      updates.transition_style = parsed.data.transitionStyle
+    }
+    if (parsed.data.transitionDurationSec !== undefined) {
+      updates.transition_duration_sec = parsed.data.transitionDurationSec
+    }
     if (parsed.data.refAssetIds !== undefined) {
       updates.ref_asset_ids = parsed.data.refAssetIds
     }

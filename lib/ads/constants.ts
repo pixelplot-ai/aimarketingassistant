@@ -8,6 +8,17 @@ export const AD_SHOT_MAX_SEC = 15
 export const AD_SHOT_FIRST_LAST_MAX_SEC = 10
 export const AD_END_CARD_DURATION_SEC = 4
 
+/** json2video gain. Clip audio stays at its own volume (usually 1). */
+export const AD_SOUNDTRACK_MIX_VOLUME = 0.32
+
+export const AD_SOUNDTRACK_STATUSES = [
+  "pending",
+  "generating",
+  "ready",
+  "failed",
+] as const
+export type AdSoundtrackStatus = (typeof AD_SOUNDTRACK_STATUSES)[number]
+
 export const AD_OMNI_MAX_REF_IMAGES = 6
 export const AD_NANO_BANANA_MAX_PRODUCT_REFS = 10
 export const AD_NANO_BANANA_MAX_CHAR_REFS = 4
@@ -293,3 +304,42 @@ export const AD_RENDER_STATUSES = [
   "failed",
 ] as const
 export type AdRenderStatus = (typeof AD_RENDER_STATUSES)[number]
+
+/**
+ * Curated commercial-grade JSON2Video v2 xfade transition styles (+ "cut" = omit transition).
+ * Every value except "cut" is an exact supported JSON2Video v2 scene transition style.
+ */
+export const AD_JSON2VIDEO_TRANSITION_STYLES = [
+  "cut",
+  "fade",
+  "dissolve",
+  "hblur",
+  "smoothleft",
+  "smoothright",
+  "smoothup",
+  "smoothdown",
+  "fadeblack",
+  "fadewhite",
+  "wipeleft",
+  "wiperight",
+  "slideleft",
+  "slideright",
+] as const
+export type AdTransitionStyle = (typeof AD_JSON2VIDEO_TRANSITION_STYLES)[number]
+
+export const AD_JSON2VIDEO_TRANSITION_LABELS: Record<AdTransitionStyle, string> = {
+  cut: "Hard Cut (none)",
+  fade: "Crossfade (fade)",
+  dissolve: "Dissolve",
+  hblur: "Motion Blur (hblur)",
+  smoothleft: "Smooth Left",
+  smoothright: "Smooth Right",
+  smoothup: "Smooth Up",
+  smoothdown: "Smooth Down",
+  fadeblack: "Dip to Black (fadeblack)",
+  fadewhite: "Light Flash (fadewhite)",
+  wipeleft: "Wipe Left",
+  wiperight: "Wipe Right",
+  slideleft: "Slide Left",
+  slideright: "Slide Right",
+}

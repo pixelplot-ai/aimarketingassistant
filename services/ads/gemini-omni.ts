@@ -104,20 +104,19 @@ function buildAudioBlock(input: {
   durationSec: number
 }): string {
   const lines = [
-    "NATIVE AUDIO DIRECTION:",
+    "NATIVE AUDIO DIRECTION (STRICT NO-MUSIC LAW):",
+    "- ABSOLUTELY NO BACKGROUND MUSIC, NO SOUNDTRACK, NO MUSICAL SCORE, NO MELODY, NO BEAT, NO PIANO, NO CELLO, NO SYNTH, NO CHORDS, NO JINGLE OR LOGO STING. Do not generate any musical instruments or harmonic bed — soundtrack is mixed separately across the full assembled ad.",
+    "- Generate ONLY realistic diegetic foley / physical movement sounds strictly caused by on-screen action (e.g. pull-tab crack, pour, fizz, glass clink, footsteps, fabric rustle, subtle room tone) plus the exact spoken voiceover below (if specified).",
     input.soundBible.voiceProfile
       ? `- Consistent speaker voice profile across the ad: ${input.soundBible.voiceProfile} (language: ${input.soundBible.spokenLanguage || "ro"}).`
       : "",
-    input.soundBible.musicBedStyle
-      ? `- Music bed style: ${input.soundBible.musicBedStyle}.`
-      : "",
     input.soundBible.ambientSfxStyle
-      ? `- Ambient SFX & foley style: ${input.soundBible.ambientSfxStyle}.`
+      ? `- Diegetic action SFX & foley style: ${input.soundBible.ambientSfxStyle}.`
       : "",
     input.audioDirection.trim()
-      ? `- Shot-specific audio & lines: ${input.audioDirection.trim()}`
-      : "- Clean cinematic ambient foley and subtle music bed matching the ad mood. No dialogue.",
-    `- Timing rule: Keep audio crisp and balanced; any spoken words MUST finish at least 0.4s before the ${input.durationSec}s clip ends so nothing cuts off mid-word.`,
+      ? `- Shot-specific voice & physical action foley: ${input.audioDirection.trim()}`
+      : "- Pure diegetic physical foley from on-screen motion and subtle room tone ONLY. No speech and no music.",
+    `- Timing rule: Keep audio crisp and balanced; any spoken words MUST finish at least 0.4s before the ${input.durationSec}s clip ends so nothing cuts off mid-word during scene transitions.`,
   ]
   return lines.filter(Boolean).join("\n")
 }

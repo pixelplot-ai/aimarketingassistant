@@ -142,6 +142,8 @@ export async function POST(_request: Request, context: RouteContext) {
           audio_direction: shot.audioDirection,
           overlay_text: shot.overlayText,
           audio_volume: 1.0,
+          transition_style: shot.transitionStyle ?? "fade",
+          transition_duration_sec: shot.transitionDurationSec ?? 0.35,
           ref_asset_ids: refIds,
           image_status: "pending",
           video_status: "pending",

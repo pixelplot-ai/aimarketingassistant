@@ -28,7 +28,9 @@ export async function POST(_request: Request, context: RouteContext) {
 
     const { data: project, error: projErr } = await admin
       .from("ad_projects")
-      .select("id, user_id, brand_brief, settings")
+      .select(
+        "id, user_id, brand_brief, settings, soundtrack_path, soundtrack_status",
+      )
       .eq("id", projectId)
       .eq("user_id", auth.user.id)
       .maybeSingle()
@@ -119,6 +121,10 @@ export async function POST(_request: Request, context: RouteContext) {
         shots,
         brandingSceneIds,
         logoPath: (logoAsset as AdAssetRow | null)?.storage_path ?? null,
+        soundtrackPath:
+          project.soundtrack_status === "ready"
+            ? (project.soundtrack_path as string | null)
+            : null,
       })
 
       const started = await startJson2VideoRender(manifest)

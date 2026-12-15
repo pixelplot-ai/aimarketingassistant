@@ -7,12 +7,14 @@ import {
   DownloadIcon,
   FilmIcon,
   Loader2Icon,
+  Music2Icon,
 } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import {
   AD_END_CARD_DURATION_SEC,
   AD_LOGO_POSITIONS,
@@ -34,8 +36,15 @@ interface StepRenderProps {
   finalVideoUrl: string | null
   latestRenderJob: AdRenderJobWithUrl | null
   rendering: boolean
+  musicBedStyle: string
+  soundtrackUrl: string | null
+  soundtrackStatus: "pending" | "generating" | "ready" | "failed"
+  soundtrackError: string | null
+  soundtrackPrompt: string | null
+  generatingSoundtrack: boolean
   onSaveOverlaySettings: (patch: Partial<AdSettings>) => Promise<void>
   onStartRender: () => Promise<void>
+  onGenerateSoundtrack: (musicBedStyle: string) => Promise<void>
 }
 
 export function StepRender({
@@ -46,9 +55,18 @@ export function StepRender({
   finalVideoUrl,
   latestRenderJob,
   rendering,
+  musicBedStyle,
+  soundtrackUrl,
+  soundtrackStatus,
+  soundtrackError,
+  soundtrackPrompt,
+  generatingSoundtrack,
   onSaveOverlaySettings,
   onStartRender,
+  onGenerateSoundtrack,
 }: StepRenderProps) {
+  const [musicDraft, setMusicDraft] = useState<string | null>(null)
+  const musicBrief = musicDraft ?? musicBedStyle
   const [logoPosition, setLogoPosition] = useState<AdLogoPosition>(
     initialSettings.logoPosition,
   )
@@ -77,6 +95,11 @@ export function StepRender({
     latestRenderJob?.status === "processing"
 
   const videoUrl = latestRenderJob?.output_url || finalVideoUrl
+  const soundtrackReady = soundtrackStatus === "ready" && Boolean(soundtrackUrl)
+  const soundtrackStale =
+    soundtrackReady &&
+    Boolean(soundtrackPrompt) &&
+    musicBrief.trim() !== soundtrackPrompt?.trim()
 
   async function handleRenderClick() {
     await onSaveOverlaySettings({
@@ -201,6 +224,80 @@ export function StepRender({
               />
             </span>
           </button>
+        </div>
+
+        <div className="flex flex-col gap-1.5 border-t border-border/60 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-[11px] text-muted-foreground">
+              Soundtrack
+            </Label>
+            <span className="text-[10px] text-muted-foreground">
+              One bed under the whole ad
+            </span>
+          </div>
+          <Textarea
+            rows={4}
+            className="min-h-0 resize-none text-xs leading-relaxed"
+            value={musicBrief}
+            placeholder="Instrumental brief in English: instruments, tempo, how the energy moves."
+            onChange={(e) => setMusicDraft(e.target.value)}
+          />
+          {soundtrackReady && soundtrackUrl ? (
+            <audio
+              key={soundtrackUrl}
+              src={soundtrackUrl}
+              controls
+              preload="none"
+              className="h-8 w-full"
+            />
+          ) : null}
+          {soundtrackStale ? (
+            <p className="text-[11px] text-amber-700">
+              The brief changed. Regenerate the MP3 before the next render.
+            </p>
+          ) : null}
+          {soundtrackError && soundtrackStatus === "failed" ? (
+            <p className="text-[11px] text-destructive">{soundtrackError}</p>
+          ) : null}
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="flex-1"
+              disabled={generatingSoundtrack || allShots.length === 0}
+              onClick={() => {
+                void onGenerateSoundtrack(musicBrief)
+                  .then(() => setMusicDraft(null))
+                  .catch(() => {
+                    // The parent already surfaced the error.
+                  })
+              }}
+            >
+              {generatingSoundtrack ? (
+                <>
+                  <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
+                  Writing music...
+                </>
+              ) : (
+                <>
+                  <Music2Icon className="mr-1.5 size-3.5" />
+                  {soundtrackReady ? "Regenerate MP3" : "Generate MP3"}
+                </>
+              )}
+            </Button>
+            {soundtrackReady && soundtrackUrl ? (
+              <a
+                href={soundtrackUrl}
+                download={`${title.replace(/[^a-zA-Z0-9-_]+/g, "-").toLowerCase() || "ad"}-soundtrack.mp3`}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ size: "sm", variant: "secondary" })}
+              >
+                <DownloadIcon className="size-3.5" />
+              </a>
+            ) : null}
+          </div>
         </div>
 
         {!allClipsReady ? (

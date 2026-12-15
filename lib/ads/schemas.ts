@@ -6,6 +6,7 @@ import {
   AD_CONCEPT_OMNI_MODES,
   AD_CREATIVE_APPROACHES,
   AD_CREATIVE_STYLES,
+  AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_LOGO_POSITIONS,
   AD_MAX_DURATION_SEC,
   AD_MIN_DURATION_SEC,
@@ -334,6 +335,8 @@ export const patchAdShotSchema = z
     audioDirection: z.string().trim().max(1500).optional(),
     overlayText: z.string().trim().max(140).optional(),
     audioVolume: z.number().min(0).max(10).optional(),
+    transitionStyle: z.enum(AD_JSON2VIDEO_TRANSITION_STYLES).optional(),
+    transitionDurationSec: z.number().min(0.15).max(1.0).optional(),
     refAssetIds: z.array(z.string().uuid()).max(10).optional(),
     seed: z.number().int().min(0).max(2147483647).nullable().optional(),
   })
@@ -532,6 +535,30 @@ export const directorPlanOutputSchema = z.object({
                 .unknown()
                 .transform((value) => clipText(value, 100))
                 .default(""),
+              transitionStyle: z
+                .unknown()
+                .optional()
+                .transform((value) => {
+                  const raw =
+                    typeof value === "string"
+                      ? value.trim().toLowerCase()
+                      : "fade"
+                  return (
+                    AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]
+                  ).includes(raw)
+                    ? (raw as (typeof AD_JSON2VIDEO_TRANSITION_STYLES)[number])
+                    : "fade"
+                })
+                .default("fade"),
+              transitionDurationSec: z
+                .unknown()
+                .optional()
+                .transform((value) => {
+                  const n = Number(value)
+                  if (!Number.isFinite(n)) return 0.35
+                  return Math.round(Math.min(0.8, Math.max(0.2, n)) * 100) / 100
+                })
+                .default(0.35),
               refAssetIndexes: z
                 .unknown()
                 .transform((value) => {

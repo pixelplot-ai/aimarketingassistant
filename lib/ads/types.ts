@@ -6,7 +6,9 @@ import type {
   AdScenePacing,
   AdSceneRole,
   AdShotImageStatus,
+  AdSoundtrackStatus,
   AdShotVideoStatus,
+  AdTransitionStyle,
 } from "@/lib/ads/constants"
 import type {
   AdCharacterPlate,
@@ -42,6 +44,11 @@ export interface AdProjectRow {
   visual_bible: VisualBible
   sound_bible: SoundBible
   final_video_path: string | null
+  soundtrack_path: string | null
+  soundtrack_status: AdSoundtrackStatus
+  soundtrack_error: string | null
+  soundtrack_duration_sec: number | null
+  soundtrack_prompt: string | null
   error: string | null
   created_at: string
   updated_at: string
@@ -96,6 +103,8 @@ export interface AdShotRow {
   audio_direction: string
   overlay_text: string
   audio_volume: number
+  transition_style: AdTransitionStyle
+  transition_duration_sec: number
   ref_asset_ids: string[]
   start_frame_path: string | null
   end_frame_path: string | null
@@ -139,7 +148,10 @@ export interface AdRenderJobWithUrl extends Omit<AdRenderJobRow, "webhook_token"
 }
 
 export interface AdProjectDetail {
-  project: AdProjectRow & { final_video_url: string | null }
+  project: AdProjectRow & {
+    final_video_url: string | null
+    soundtrack_url: string | null
+  }
   decors: AdDecorPlateWithUrl[]
   characters: AdCharacterPlateWithUrl[]
   assets: AdAssetWithUrl[]

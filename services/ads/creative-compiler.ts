@@ -480,10 +480,10 @@ export function buildDirectorCreativeDirective(
     `SELECTED OMNI 1.2 MOTION TECHNIQUES (adapt naturally into ${languageLabel}):`,
     motionText,
     "",
-    `AUDIO ARCHETYPE — "${recipe.audioStyle.name}":`,
+    `AUDIO ARCHETYPE — "${recipe.audioStyle.name}" (STRICTLY VOICE + DIEGETIC FOLEY ONLY, ZERO MUSIC IN CLIPS):`,
     `- Voice: ${recipe.audioStyle.voiceDirection}`,
-    `- Foley: ${recipe.audioStyle.foleyDirection}`,
-    `- Music: ${recipe.audioStyle.musicDirection}`,
+    `- Diegetic action foley: ${recipe.audioStyle.foleyDirection}`,
+    `- NO background music / soundtrack / piano / cello / synth / beat inside individual clips (only physical action sounds + voice so the final mix has clean continuity).`,
     `- Spoken timing: ${recipe.audioStyle.pacingRule}`,
   ].join("\n")
 }

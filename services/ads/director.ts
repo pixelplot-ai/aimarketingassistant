@@ -4,11 +4,13 @@ import { z } from "zod"
 import {
   AD_CREATIVE_APPROACH_META,
   AD_CREATIVE_STYLE_META,
+  AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_LANGUAGES,
   AD_OMNI_MAX_REF_IMAGES,
   AD_SHOT_CONCEPT_MAX_SEC,
   AD_SHOT_MIN_SEC,
   type AdOmniMode,
+  type AdTransitionStyle,
 } from "@/lib/ads/constants"
 import {
   adCharacterPlateSchema,
@@ -33,6 +35,10 @@ import {
   loadAdProductVisionParts,
 } from "@/services/ads/storage"
 import { getGeminiApiKey } from "@/services/gemini/apiKey"
+import {
+  fallbackMusicBrief,
+  musicBedIsPlaceholder,
+} from "@/services/ads/soundtrack"
 
 const GEMINI_PLATES_MODEL = "gemini-3.8-flash"
 const GEMINI_STORY_SHOTS_MODEL = "gemini-3.1-pro-preview"
@@ -240,6 +246,7 @@ async function generateProductionPlates(input: {
   characters: Array<{ id: string; name: string; description: string }>
   recipe: AdCreativeRecipe | null
   visionParts: VisionPart[]
+  storySpine: string
 }): Promise<{
   visualBible: VisualBible
   soundBible: SoundBible
@@ -250,14 +257,17 @@ async function generateProductionPlates(input: {
     input.recipe?.playbook.setDressingRules ||
     "Grounded real-world architecture with domain-authentic props, tactile surfaces, real directional light, and 60-30-10 color balance."
 
+  const musicSeed =
+    input.recipe?.audioStyle.musicDirection ||
+    "Warm sparse instrumental underscore that stays under the voice."
   const audioRules = input.recipe
-    ? `Voice: ${input.recipe.audioStyle.voiceDirection} | Foley: ${input.recipe.audioStyle.foleyDirection} | Music: ${input.recipe.audioStyle.musicDirection} | Pacing: ${input.recipe.audioStyle.pacingRule}`
-    : "Natural commercial voice, authentic tactile foley, restrained musical bed."
+    ? `Voice (in ${input.languageLabel}): ${input.recipe.audioStyle.voiceDirection} | Diegetic foley (in ${input.languageLabel}): ${input.recipe.audioStyle.foleyDirection} | Pacing: ${input.recipe.audioStyle.pacingRule} | Soundtrack seed, rewrite in English as musicBedStyle: ${musicSeed}`
+    : `Natural commercial voice and realistic diegetic action foley, written in ${input.languageLabel}. Soundtrack seed, rewrite in English as musicBedStyle: ${musicSeed}`
 
   const prompt = [
     `You are a senior commercial Production Designer and Casting Director writing Nano Banana 3 master reference prompts in ${input.languageLabel}.`,
     "",
-    `STRICT LANGUAGE: Write EVERY output field entirely in ${input.languageLabel}.`,
+    `STRICT LANGUAGE: Write EVERY output field entirely in ${input.languageLabel}, EXCEPT soundBible.musicBedStyle, which MUST be English. That field is sent to a music model, not to the video clips.`,
     "",
     "DECOR PLATE LAW (110 to 150 words per decorPrompt — empty location only, NO people, NO action, NO logos, NO text, NO product):",
     `- Style set-dressing aesthetic: ${setRules}`,
@@ -267,6 +277,11 @@ async function generateProductionPlates(input: {
     `- One original non-celebrity adult: approximate age, facial structure, natural skin texture, hairstyle, calm natural expression, and full wardrobe (garments, cut, fabric weave, colors harmonized with ${input.brandBrief.primaryColor} / ${input.brandBrief.accentColor}) in clean front three-quarter studio portrait lighting. No logos, no text, no split borders.`,
     "",
     `SOUND BIBLE DIRECTION: ${audioRules}`,
+    "soundBible.musicBedStyle is the brief for ONE instrumental MP3 mixed under the finished ad. Write 2 to 4 English sentences: instruments, tempo feel, and how energy moves from the opening to the final brand card. Instrumental only. No vocals, no lyrics, no sung brand name. It must sit under spoken voice and tactile foley. Do not write \"no music\". voiceProfile, ambientSfxStyle, and pacingGuidance stay in the selected language and describe voice plus physical action sounds only — no instruments in those fields.",
+    "",
+    input.storySpine
+      ? `AD STORY THE MUSIC MUST FOLLOW:\n${input.storySpine}`
+      : "",
     "",
     "BRAND BRIEF:",
     JSON.stringify({
@@ -298,6 +313,14 @@ async function generateProductionPlates(input: {
   })
 
   const parsed = platesOutputSchema.parse(raw)
+  if (musicBedIsPlaceholder(parsed.soundBible.musicBedStyle)) {
+    parsed.soundBible.musicBedStyle = fallbackMusicBrief({
+      musicDirection: musicSeed,
+      brandName: input.brandBrief.brandName,
+      productName: input.brandBrief.productName,
+      brandTone: input.brandBrief.brandTone,
+    })
+  }
   const decorMap = new Map<string, string>()
   for (const dp of parsed.decorPrompts) {
     if (dp.decorId) decorMap.set(dp.decorId, dp.imagePrompt.trim())
@@ -343,12 +366,19 @@ const STORY_SHOTS_RESPONSE_SCHEMA = {
                 videoPrompt: { type: "STRING" },
                 audioDirection: { type: "STRING" },
                 overlayText: { type: "STRING" },
+                transitionStyle: {
+                  type: "STRING",
+                  enum: [...AD_JSON2VIDEO_TRANSITION_STYLES],
+                },
+                transitionDurationSec: { type: "NUMBER" },
               },
               required: [
                 "cameraMovement",
                 "imagePrompts",
                 "videoPrompt",
                 "audioDirection",
+                "transitionStyle",
+                "transitionDurationSec",
               ],
             },
           },
@@ -371,6 +401,8 @@ const storyShotsOutputSchema = z.object({
           videoPrompt: z.string().default(""),
           audioDirection: z.string().default(""),
           overlayText: z.string().optional().default(""),
+          transitionStyle: z.string().optional().default("fade"),
+          transitionDurationSec: z.number().optional().default(0.35),
         }),
       ),
     }),
@@ -474,7 +506,16 @@ async function generateStoryShotPrompts(input: {
     "4. ACCURATE CAMERA FRAMING: Use human body framing terms ('de la talie în sus', 'plan american') ONLY when a person is in that shot. For product/hands/object shots use accurate framing ('plan macro detaliu', 'prim-plan produs', 'plan mediu de masă').",
     "5. SHOT MODES:",
     buildActiveModeGuide(modesInUse, input.languageLabel),
-    `6. VIDEO & NATIVE OMNI AUDIO: Write concrete physical motion trajectories and environmental micro-physics in videoPrompt. Preserve each shot's exact spokenLine faithfully (finishing 0.4s before clip end; if spokenLine is empty, write pure tactile foley + subtle ambient music matching soundBible). Keep story frames free of drawn logos or text.`,
+    `6. VIDEO & STRICT NO-MUSIC NATIVE OMNI AUDIO: Write concrete physical motion trajectories and environmental micro-physics in videoPrompt. NEVER mention background music, piano, cello, synth, chords, beat, soundtrack, or musical score in videoPrompt or audioDirection — ONLY realistic diegetic foley caused strictly by on-screen movement/action (pull-tab crack, pour, fizz, glass clink, footsteps, fabric, subtle room tone) plus the shot's exact approved spokenLine (finishing 0.4s before clip end; if spokenLine is empty, write pure diegetic action foley only). Keep story frames free of drawn logos or text.`,
+    `7. JSON2VIDEO SCENE TRANSITIONS (transitionStyle + transitionDurationSec): Choose the exact JSON2Video v2 transition entering EACH shot from the previous shot (the very first shot of the ad MUST use transitionStyle="cut"). Match transitionStyle strictly to the cinematography and pacing from ONLY this exact enum:
+   - "cut": crisp hard cut (fast rhythmic continuity or Shot 1)
+   - "fade" / "dissolve": smooth organic crossfade for cinematic, sensory, or calm lifestyle transitions (0.30-0.45s)
+   - "hblur": horizontal motion-blur blend for kinetic whip-pans or energetic transitions (0.25-0.35s)
+   - "smoothleft" / "smoothright": silky directional glide matching lateral dolly/tracking left or right (0.30-0.40s)
+   - "smoothup" / "smoothdown": silky vertical glide matching tilt-up or tilt-down reveals (0.30-0.40s)
+   - "fadeblack" / "fadewhite": subtle dip-to-black or bright light-flash bloom for dramatic contrast shifts (0.30-0.45s)
+   - "wipeleft" / "wiperight" / "slideleft" / "slideright": crisp graphic motion transitions for energetic ads (0.25-0.35s)
+   Keep transitionDurationSec tight between 0.25 and 0.45 seconds so transitions feel seamless without eating into spoken lines.`,
     "",
     "STORY CONTEXT:",
     JSON.stringify({
@@ -518,8 +559,20 @@ const BRANDING_SHOT_RESPONSE_SCHEMA = {
     imagePrompt: { type: "STRING" },
     videoPrompt: { type: "STRING" },
     audioDirection: { type: "STRING" },
+    transitionStyle: {
+      type: "STRING",
+      enum: [...AD_JSON2VIDEO_TRANSITION_STYLES],
+    },
+    transitionDurationSec: { type: "NUMBER" },
   },
-  required: ["cameraMovement", "imagePrompt", "videoPrompt", "audioDirection"],
+  required: [
+    "cameraMovement",
+    "imagePrompt",
+    "videoPrompt",
+    "audioDirection",
+    "transitionStyle",
+    "transitionDurationSec",
+  ],
 }
 
 const brandingShotOutputSchema = z.object({
@@ -527,6 +580,8 @@ const brandingShotOutputSchema = z.object({
   imagePrompt: z.string().default(""),
   videoPrompt: z.string().default(""),
   audioDirection: z.string().default(""),
+  transitionStyle: z.string().optional().default("fade"),
+  transitionDurationSec: z.number().optional().default(0.4),
 })
 
 async function generateBrandingShotPrompt(input: {
@@ -561,8 +616,9 @@ async function generateBrandingShotPrompt(input: {
     `2. ${contrastRule}`,
     "3. cameraMovement: Explicitly state strictly LOCKED-OFF static full-bleed framing (no zoom, push-in, dolly, orbit, or pan).",
     `4. imagePrompt (100 to 130 words): One continuous edge-to-edge tactile material field (plaster, linen, stone, glass, or silk fitting the brand), large centered real brand logo copied faithfully with every letter and shape intact, and directly underneath the logo ONE clean centered line of typography reading verbatim "${input.slogan}". No room, no furniture, no people, no hands, no product, no second brand-name text line, no URLs, no UI chrome.`,
-    `5. videoPrompt: Strictly locked camera on this exact lockup. Move ONLY background light — either one wide brand-colored light band gliding smoothly across the field edge-to-edge, or 2-3 soft off-screen light beams sweeping cleanly across the background. Logo and slogan stay completely fixed flat artwork untouched by warping. Embed native Omni audio: voice speaks "${input.spokenLine}" finishing 0.4s before the ${input.durationSec}s clip ends, with a gentle clean ambient resolve.`,
-    `6. audioDirection: Concise audio note preserving "${input.spokenLine}".`,
+    `5. videoPrompt: Strictly locked camera on this exact lockup. Move ONLY background light — either one wide brand-colored light band gliding smoothly across the field edge-to-edge, or 2-3 soft off-screen light beams sweeping cleanly across the background. Logo and slogan stay completely fixed flat artwork untouched by warping. Embed native Omni audio: voice speaks "${input.spokenLine}" finishing 0.4s before the ${input.durationSec}s clip ends, with quiet subtle room/air foley ONLY — STRICTLY NO background music, NO musical chord, NO piano/synth/jingle/sting!`,
+    `6. audioDirection: Concise no-music audio note preserving "${input.spokenLine}" + subtle quiet room tone only (zero music).`,
+    `7. transitionStyle & transitionDurationSec: Pick a sleek JSON2Video transition entering this branding end-card from the previous shot — prefer "fade" or "fadewhite" (for light field) or "fadeblack" (for dark field) with duration 0.35 to 0.45s.`,
     "",
     "Return valid JSON ONLY.",
   ].join("\n")
@@ -585,6 +641,19 @@ async function generateBrandingShotPrompt(input: {
     imagePrompt = `${imagePrompt} Sloganul exact centrat pe un singur rând sub logo: "${input.slogan}".`
   }
 
+  const transitionStyle: AdTransitionStyle = (
+    AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]
+  ).includes(parsed.transitionStyle)
+    ? (parsed.transitionStyle as AdTransitionStyle)
+    : input.logoInk === "dark"
+      ? "fadewhite"
+      : "fade"
+  const transitionDurationSec =
+    Math.round(
+      Math.min(0.6, Math.max(0.25, Number(parsed.transitionDurationSec) || 0.4)) *
+        100,
+    ) / 100
+
   return {
     cameraMovement:
       parsed.cameraMovement.trim() ||
@@ -592,6 +661,8 @@ async function generateBrandingShotPrompt(input: {
     imagePrompt,
     videoPrompt: parsed.videoPrompt.trim(),
     audioDirection: parsed.audioDirection.trim() || input.spokenLine,
+    transitionStyle,
+    transitionDurationSec,
   }
 }
 
@@ -706,6 +777,23 @@ export async function generateAdDirectorPlan(input: {
       : Promise.resolve(null),
   ])
 
+  const storySpine = [
+    input.concept?.overview?.trim() || "",
+    ...validConceptScenes.map((scene, index) => {
+      const seconds = scene.shots.reduce(
+        (sum, shot) => sum + (Number(shot.durationSec) || 0),
+        0,
+      )
+      const action = scene.shots
+        .map((shot) => shot.beat.trim())
+        .filter(Boolean)
+        .join(" ")
+      return `${index + 1}. ${scene.role} "${scene.title}" (${Math.round(seconds)}s): ${scene.summary || action}`
+    }),
+  ]
+    .filter(Boolean)
+    .join("\n")
+
   // STEP 1: Expand Decors, Characters, Visual Bible & Sound Bible cleanly
   const plates = await generateProductionPlates({
     brandBrief: input.brandBrief,
@@ -715,7 +803,14 @@ export async function generateAdDirectorPlan(input: {
     characters: activeCharacters,
     recipe: input.recipe ?? null,
     visionParts,
+    storySpine,
   })
+
+  const clipSoundBible = {
+    ...plates.soundBible,
+    musicBedStyle:
+      "No music inside individual clips. Voice and diegetic foley only. The instrumental bed is mixed later as one MP3.",
+  }
 
   const sceneDecors: AdDecorPlate[] = activeDecors.map((d) =>
     adDecorPlateSchema.parse({
@@ -775,7 +870,7 @@ export async function generateAdDirectorPlan(input: {
           storyScenes: storyConceptScenes,
           decors: sceneDecors,
           characters: sceneCharacters,
-          soundBible: plates.soundBible,
+          soundBible: clipSoundBible,
           recipe: input.recipe ?? null,
           visionParts,
           hasProductPhotos,
@@ -795,7 +890,7 @@ export async function generateAdDirectorPlan(input: {
             Math.max(3, Math.round(brandingShot?.durationSec ?? 4)),
           ),
           logoInk,
-          soundBible: plates.soundBible,
+          soundBible: clipSoundBible,
         })
       : Promise.resolve(null),
   ])
@@ -869,6 +964,28 @@ export async function generateAdDirectorPlan(input: {
               : spokenNote
             : baseAudio
 
+        const isFirstShotOfAd = resolvedShotImagePrompts.length === 1
+        const rawStyle = (aiShot?.transitionStyle || "fade").trim().toLowerCase()
+        const transitionStyle: AdTransitionStyle = isFirstShotOfAd
+          ? "cut"
+          : (AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]).includes(
+                rawStyle,
+              )
+            ? (rawStyle as AdTransitionStyle)
+            : "fade"
+        const transitionDurationSec =
+          transitionStyle === "cut"
+            ? 0.35
+            : Math.round(
+                Math.min(
+                  0.6,
+                  Math.max(
+                    0.2,
+                    Number(aiShot?.transitionDurationSec ?? 0.35) || 0.35,
+                  ),
+                ) * 100,
+              ) / 100
+
         return {
           durationSec,
           omniMode,
@@ -885,6 +1002,8 @@ export async function generateAdDirectorPlan(input: {
             "Animate the scene smoothly in a single continuous shot.",
           audioDirection,
           overlayText: aiShot?.overlayText || "",
+          transitionStyle,
+          transitionDurationSec,
           refAssetIndexes: [],
         }
       }),
@@ -920,6 +1039,8 @@ export async function generateAdDirectorPlan(input: {
           videoPrompt: brandingResult.videoPrompt,
           audioDirection: brandingResult.audioDirection,
           overlayText: "",
+          transitionStyle: brandingResult.transitionStyle,
+          transitionDurationSec: brandingResult.transitionDurationSec,
           refAssetIndexes: [],
         },
       ],

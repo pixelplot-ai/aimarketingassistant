@@ -7,6 +7,7 @@ import {
   ClapperboardIcon,
   Loader2Icon,
   MapPinIcon,
+  Music2Icon,
   SaveIcon,
   SparklesIcon,
   UserIcon,
@@ -15,6 +16,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  AD_JSON2VIDEO_TRANSITION_LABELS,
+  AD_JSON2VIDEO_TRANSITION_STYLES,
+  type AdTransitionStyle,
+} from "@/lib/ads/constants"
 import type {
   AdCharacterPlateWithUrl,
   AdDecorPlateWithUrl,
@@ -36,6 +42,8 @@ interface StepScriptShotsProps {
       cameraMovement: string
       imagePrompts: string[]
       videoPrompt: string
+      transitionStyle?: AdTransitionStyle
+      transitionDurationSec?: number
     },
   ) => Promise<void>
   onSaveDecorPrompt: (decorId: string, imagePrompt: string) => Promise<void>
@@ -43,6 +51,9 @@ interface StepScriptShotsProps {
     characterId: string,
     imagePrompt: string,
   ) => Promise<void>
+  musicBedStyle: string
+  savingSoundtrack: boolean
+  onSaveSoundtrackBrief: (brief: string) => Promise<void>
   onGenerateAllFrames: () => Promise<void>
 }
 
@@ -50,6 +61,7 @@ type Selection =
   | { kind: "decor"; id: string }
   | { kind: "character"; id: string }
   | { kind: "shot"; id: string }
+  | { kind: "soundtrack" }
 
 function getShotImagePromptLabel(
   omniMode: AdShotWithUrls["omni_mode"],
@@ -85,6 +97,9 @@ export function StepScriptShots({
   onSaveShot,
   onSaveDecorPrompt,
   onSaveCharacterPrompt,
+  musicBedStyle,
+  savingSoundtrack,
+  onSaveSoundtrackBrief,
   onGenerateAllFrames,
 }: StepScriptShotsProps) {
   const flatShots = scenes.flatMap((scene, sceneIdx) =>
@@ -105,6 +120,8 @@ export function StepScriptShots({
         cameraMovement: string
         imagePrompts: string[]
         videoPrompt: string
+        transitionStyle: AdTransitionStyle
+        transitionDurationSec: number
       }
     >
   >({})
@@ -112,6 +129,7 @@ export function StepScriptShots({
   const [characterDrafts, setCharacterDrafts] = useState<
     Record<string, string>
   >({})
+  const [soundtrackDraft, setSoundtrackDraft] = useState(musicBedStyle)
 
   const decorById = new Map(decors.map((d) => [d.id, d]))
   const characterById = new Map(characters.map((c) => [c.id, c]))
@@ -122,6 +140,8 @@ export function StepScriptShots({
         cameraMovement: shot.camera_movement,
         imagePrompts: initialPromptsForShot(shot),
         videoPrompt: shot.video_prompt,
+        transitionStyle: shot.transition_style ?? "fade",
+        transitionDurationSec: Number(shot.transition_duration_sec ?? 0.35),
       }
     )
   }
@@ -273,6 +293,20 @@ export function StepScriptShots({
             </div>
           ) : null}
 
+          <button
+            type="button"
+            onClick={() => setSelection({ kind: "soundtrack" })}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+              selection.kind === "soundtrack"
+                ? "bg-accent/75 font-semibold text-foreground ring-1 ring-primary/40"
+                : "hover:bg-muted/60",
+            )}
+          >
+            <Music2Icon className="size-3.5 shrink-0 text-primary" />
+            Soundtrack
+          </button>
+
           <div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
             <span className="px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Scenes &amp; Shots
@@ -316,7 +350,45 @@ export function StepScriptShots({
 
         {/* Right Focused Prompt Editor */}
         <section className="flex flex-col gap-3.5 rounded-xl bg-card p-4 shadow-2xs ring-1 ring-border/60 lg:col-span-8">
-          {activeDecor ? (
+          {selection.kind === "soundtrack" ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                    <Music2Icon className="size-3.5" />
+                    Soundtrack
+                  </span>
+                  <h3 className="text-sm font-semibold">One bed for the ad</h3>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 px-3 text-xs"
+                  disabled={savingSoundtrack}
+                  onClick={() => void onSaveSoundtrackBrief(soundtrackDraft)}
+                >
+                  {savingSoundtrack ? (
+                    <Loader2Icon className="mr-1 size-3 animate-spin" />
+                  ) : (
+                    <SaveIcon className="mr-1 size-3" />
+                  )}
+                  Save Brief
+                </Button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                English instrumental brief. Clip prompts stay voice and foley
+                only. The MP3 is generated on the Render step and plays under
+                the whole film.
+              </p>
+              <Textarea
+                rows={8}
+                className="text-xs leading-relaxed"
+                value={soundtrackDraft}
+                onChange={(e) => setSoundtrackDraft(e.target.value)}
+              />
+            </>
+          ) : activeDecor ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -454,7 +526,53 @@ export function StepScriptShots({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {activeShotEntryIdx > 0 ? (
+                        <div className="flex items-center gap-1 rounded-md bg-secondary/70 px-1.5 py-0.5">
+                          <span className="text-[10px] font-medium text-muted-foreground">
+                            In:
+                          </span>
+                          <select
+                            aria-label="Scene transition in"
+                            className="h-6 rounded border-0 bg-card px-1.5 text-[11px] outline-none"
+                            value={draft.transitionStyle}
+                            onChange={(e) =>
+                              updateDraft(shot, {
+                                transitionStyle: e.target
+                                  .value as AdTransitionStyle,
+                              })
+                            }
+                          >
+                            {AD_JSON2VIDEO_TRANSITION_STYLES.map((st) => (
+                              <option key={st} value={st}>
+                                {AD_JSON2VIDEO_TRANSITION_LABELS[st]}
+                              </option>
+                            ))}
+                          </select>
+                          {draft.transitionStyle !== "cut" ? (
+                            <input
+                              type="number"
+                              aria-label="Transition duration seconds"
+                              step={0.05}
+                              min={0.2}
+                              max={0.8}
+                              className="h-6 w-12 rounded border-0 bg-card px-1 text-center text-[11px] outline-none"
+                              value={draft.transitionDurationSec}
+                              onChange={(e) => {
+                                const n = Number(e.target.value)
+                                if (Number.isFinite(n)) {
+                                  updateDraft(shot, {
+                                    transitionDurationSec: Math.min(
+                                      0.8,
+                                      Math.max(0.2, n),
+                                    ),
+                                  })
+                                }
+                              }}
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
                       <button
                         type="button"
                         aria-label="Previous shot"
@@ -494,6 +612,8 @@ export function StepScriptShots({
                             cameraMovement: draft.cameraMovement,
                             imagePrompts: draft.imagePrompts,
                             videoPrompt: draft.videoPrompt,
+                            transitionStyle: draft.transitionStyle,
+                            transitionDurationSec: draft.transitionDurationSec,
                           })
                         }
                       >

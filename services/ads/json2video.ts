@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto"
 
-import { AD_END_CARD_DURATION_SEC, type AdAspectRatio, type AdLogoPosition } from "@/lib/ads/constants"
+import {
+  AD_END_CARD_DURATION_SEC,
+  AD_JSON2VIDEO_TRANSITION_STYLES,
+  AD_SOUNDTRACK_MIX_VOLUME,
+  type AdAspectRatio,
+  type AdLogoPosition,
+} from "@/lib/ads/constants"
 import type { AdSettings, BrandBrief } from "@/lib/ads/schemas"
 import type { AdRenderJobRow, AdShotRow } from "@/lib/ads/types"
 import { signAdPath, uploadAdFile } from "@/services/ads/storage"
@@ -112,6 +118,7 @@ export async function buildJson2VideoManifest(input: {
   shots: AdShotRow[]
   brandingSceneIds?: Set<string>
   logoPath: string | null
+  soundtrackPath?: string | null
 }): Promise<Record<string, unknown>> {
   const { width, height } = dimensionsForAspect(input.settings.aspectRatio)
   const logoUrl = input.logoPath
@@ -128,7 +135,8 @@ export async function buildJson2VideoManifest(input: {
 
   const scenes: Array<Record<string, unknown>> = []
 
-  for (const shot of input.shots) {
+  for (let idx = 0; idx < input.shots.length; idx++) {
+    const shot = input.shots[idx]
     if (!shot.video_path) {
       throw new Error(`Shot ${shot.id} does not have a generated video yet.`)
     }
@@ -185,10 +193,34 @@ export async function buildJson2VideoManifest(input: {
       })
     }
 
+    const rawTransition = String(shot.transition_style || "fade")
+      .trim()
+      .toLowerCase()
+    const validXfadeStyle =
+      rawTransition !== "cut" &&
+      (AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]).includes(
+        rawTransition,
+      )
+        ? rawTransition
+        : null
+    const rawTransDur = Number(shot.transition_duration_sec ?? 0.35)
+    const transitionDuration = Number.isFinite(rawTransDur)
+      ? Math.round(Math.min(0.8, Math.max(0.2, rawTransDur)) * 100) / 100
+      : 0.35
+
     scenes.push({
       comment: isBrandingShot
         ? `Branding End Card (${shot.duration_sec}s)`
         : `Shot ${shot.order_index + 1} (${shot.duration_sec}s)`,
+      ...(idx > 0 && validXfadeStyle
+        ? {
+            transition: {
+              type: "xfade",
+              style: validXfadeStyle,
+              duration: transitionDuration,
+            },
+          }
+        : {}),
       elements,
     })
   }
@@ -199,6 +231,9 @@ export async function buildJson2VideoManifest(input: {
       comment: "Brand End Card",
       duration: AD_END_CARD_DURATION_SEC,
       "background-color": input.brandBrief.primaryColor || "#111827",
+      ...(scenes.length > 0
+        ? { transition: { type: "xfade", style: "fade", duration: 0.35 } }
+        : {}),
       elements: [
         {
           type: "html",
@@ -216,6 +251,20 @@ export async function buildJson2VideoManifest(input: {
   }
 
   const movieElements: Array<Record<string, unknown>> = []
+
+  if (input.soundtrackPath) {
+    const soundtrackUrl = await signAdPath(input.soundtrackPath, 60 * 60 * 6)
+    if (soundtrackUrl) {
+      movieElements.push({
+        type: "audio",
+        src: soundtrackUrl,
+        volume: AD_SOUNDTRACK_MIX_VOLUME,
+        duration: -2,
+        "fade-in": 0.4,
+        "fade-out": 1.2,
+      })
+    }
+  }
 
   if (input.settings.enableSubtitles) {
     const isVertical = input.settings.aspectRatio === "9:16"
