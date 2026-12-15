@@ -514,11 +514,21 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
-  async function handleStartRender() {
+  async function handleStartRender(mix: {
+    durationSec: number
+    startSec: number
+    volume: number
+  }) {
     setRendering(true)
     try {
       const res = await fetch(`/api/ads/projects/${projectId}/render`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          soundtrackDurationSec: mix.durationSec,
+          soundtrackStartSec: mix.startSec,
+          soundtrackVolume: mix.volume,
+        }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Final render failed")

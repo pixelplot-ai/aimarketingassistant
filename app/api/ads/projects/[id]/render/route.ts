@@ -18,12 +18,28 @@ type RouteContext = {
   params: Promise<{ id: string }>
 }
 
-export async function POST(_request: Request, context: RouteContext) {
+function readMixNumber(
+  value: unknown,
+  min: number,
+  max: number,
+): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return null
+  return Math.round(Math.min(max, Math.max(min, parsed)) * 10) / 10
+}
+
+export async function POST(request: Request, context: RouteContext) {
   const auth = await requireAdminUser()
   if ("error" in auth) return auth.error
 
   try {
     const { id: projectId } = await context.params
+    const body = (await request.json().catch(() => ({}))) as {
+      soundtrackDurationSec?: unknown
+      soundtrackStartSec?: unknown
+      soundtrackVolume?: unknown
+    }
     const admin = createAdminClient()
 
     const { data: project, error: projErr } = await admin
@@ -125,11 +141,17 @@ export async function POST(_request: Request, context: RouteContext) {
           project.soundtrack_status === "ready"
             ? (project.soundtrack_path as string | null)
             : null,
-        soundtrackDurationSec: Number(project.soundtrack_duration_sec) || null,
-        soundtrackStartSec: Number(project.soundtrack_start_sec) || 0,
-        soundtrackVolume: Number.isFinite(Number(project.soundtrack_volume))
-          ? Number(project.soundtrack_volume)
-          : 32,
+        soundtrackDurationSec:
+          readMixNumber(body.soundtrackDurationSec, 1, 180) ??
+          (Number(project.soundtrack_duration_sec) || null),
+        soundtrackStartSec:
+          readMixNumber(body.soundtrackStartSec, 0, 600) ??
+          (Number(project.soundtrack_start_sec) || 0),
+        soundtrackVolume:
+          readMixNumber(body.soundtrackVolume, 0, 100) ??
+          (Number.isFinite(Number(project.soundtrack_volume))
+            ? Number(project.soundtrack_volume)
+            : 32),
       })
 
       const started = await startJson2VideoRender(manifest)

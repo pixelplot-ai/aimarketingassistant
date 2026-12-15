@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   CheckCircle2Icon,
   ClapperboardIcon,
@@ -52,7 +52,11 @@ interface StepRenderProps {
     soundtrackStartSec: number
     soundtrackVolume: number
   }) => Promise<void>
-  onStartRender: () => Promise<void>
+  onStartRender: (mix: {
+    durationSec: number
+    startSec: number
+    volume: number
+  }) => Promise<void>
   onGenerateSoundtrack: (input: {
     musicBedStyle: string
     durationSec: number
@@ -123,6 +127,13 @@ export function StepRender({
 
   const videoUrl = latestRenderJob?.output_url || finalVideoUrl
   const soundtrackReady = soundtrackStatus === "ready" && Boolean(soundtrackUrl)
+
+  useEffect(() => {
+    const audio = soundtrackRef.current
+    if (!audio) return
+    const next = Math.min(1, Math.max(0, playVolume / 100))
+    if (Math.abs(audio.volume - next) > 0.01) audio.volume = next
+  }, [playVolume, soundtrackUrl])
   const soundtrackStale =
     soundtrackReady &&
     Boolean(soundtrackPrompt) &&
@@ -141,7 +152,11 @@ export function StepRender({
       soundtrackStartSec: playFrom,
       soundtrackVolume: playVolume,
     })
-    await onStartRender()
+    await onStartRender({
+      durationSec: playDuration,
+      startSec: playFrom,
+      volume: playVolume,
+    })
   }
 
   return (
@@ -315,21 +330,17 @@ export function StepRender({
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[11px] text-muted-foreground">
-                Volume
+                Volume {Math.round(playVolume)}
               </Label>
-              <Input
-                className="h-8 text-xs"
-                type="number"
+              <input
+                type="range"
                 min={0}
                 max={100}
                 step={1}
-                value={playVolume}
-                onChange={(e) => {
-                  const next = Number(e.target.value)
-                  if (Number.isFinite(next)) {
-                    setPlayVolume(Math.min(100, Math.max(0, next)))
-                  }
-                }}
+                aria-label="Soundtrack volume"
+                className="h-8 w-full accent-primary"
+                value={Math.round(playVolume)}
+                onChange={(e) => setPlayVolume(Number(e.target.value))}
               />
             </div>
           </div>
@@ -347,6 +358,12 @@ export function StepRender({
               controls
               preload="metadata"
               className="h-8 w-full"
+              onVolumeChange={() => {
+                const audio = soundtrackRef.current
+                if (!audio) return
+                const next = Math.round(audio.volume * 100)
+                setPlayVolume((current) => (current === next ? current : next))
+              }}
               onPlay={() => {
                 const audio = soundtrackRef.current
                 if (!audio) return
