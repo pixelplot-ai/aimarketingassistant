@@ -13,6 +13,7 @@ import { StepOptions } from "@/features/ads/step-options"
 import { StepRender } from "@/features/ads/step-render"
 import { StepScriptShots } from "@/features/ads/step-script-shots"
 import { StepVideos } from "@/features/ads/step-videos"
+import { StepVoice } from "@/features/ads/step-voice"
 import type {
   AdAssetKind,
   AdOmniMode,
@@ -27,16 +28,18 @@ const STEPS = [
   { id: 2, label: "Style" },
   { id: 3, label: "Concept" },
   { id: 4, label: "Script" },
-  { id: 5, label: "Board" },
-  { id: 6, label: "Video" },
-  { id: 7, label: "Render" },
+  { id: 5, label: "Voice" },
+  { id: 6, label: "Board" },
+  { id: 7, label: "Video" },
+  { id: 8, label: "Render" },
 ] as const
 
 function initialStepForProject(detail: AdProjectDetail): number {
-  if (detail.project.final_video_url || detail.latestRenderJob) return 7
+  if (detail.project.final_video_url || detail.latestRenderJob) return 8
   const shots = detail.scenes.flatMap((s) => s.shots)
-  if (shots.some((s) => s.video_status !== "pending")) return 6
-  if (shots.some((s) => s.image_status !== "pending")) return 5
+  if (shots.some((s) => s.video_status !== "pending")) return 7
+  if (shots.some((s) => s.image_status !== "pending")) return 6
+  if (shots.length > 0 && detail.project.settings.voiceId) return 5
   if (shots.length > 0) return 4
   if (detail.project.concept) return 3
   return 1
@@ -53,6 +56,9 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
   const [savingPlateId, setSavingPlateId] = useState<string | null>(null)
   const [generatingFrames, setGeneratingFrames] = useState(false)
   const [regeneratingFrameShotId, setRegeneratingFrameShotId] = useState<
+    string | null
+  >(null)
+  const [regeneratingVoiceShotId, setRegeneratingVoiceShotId] = useState<
     string | null
   >(null)
   const [regeneratingDecorId, setRegeneratingDecorId] = useState<string | null>(
@@ -239,6 +245,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       imagePrompts?: string[]
       videoPrompt?: string
       audioDirection?: string
+      voiceoverText?: string
       overlayText?: string
       audioVolume?: number
       transitionStyle?: AdTransitionStyle
@@ -310,8 +317,8 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Frame generation failed")
       setDetail(data as AdProjectDetail)
-      toast.success("Storyboard generated.")
-      setStep(5)
+      toast.success("Storyboard & voiceovers generated.")
+      setStep(6)
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Frame generation failed",
@@ -405,6 +412,36 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function handleRegenerateShotVoiceover(
+    shotId: string,
+    voiceoverText?: string,
+  ) {
+    setRegeneratingVoiceShotId(shotId)
+    try {
+      if (voiceoverText !== undefined) {
+        await handleSaveShot(shotId, { voiceoverText })
+      }
+      const res = await fetch(
+        `/api/ads/projects/${projectId}/voiceovers/generate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shotId }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Voiceover generation failed")
+      setDetail(data as AdProjectDetail)
+      toast.success("Voiceover updated & shot duration synced.")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Voiceover generation failed",
+      )
+    } finally {
+      setRegeneratingVoiceShotId(null)
+    }
+  }
+
   async function handleAnimateAllVideos() {
     setStartingVideos(true)
     try {
@@ -420,7 +457,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       if (!res.ok) throw new Error(data.error || "Video generation failed")
       setDetail(data as AdProjectDetail)
       toast.success("Video clips started.")
-      setStep(6)
+      setStep(7)
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not start videos",
@@ -567,6 +604,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
   const hasConcept = Boolean(detail.project.concept)
   const allShots = detail.scenes.flatMap((s) => s.shots)
   const hasScenes = allShots.length > 0
+  const hasVoice = Boolean(detail.project.settings.voiceId)
   const hasFrames = allShots.some((s) => s.image_status === "ready")
   const hasVideos = allShots.some((s) => s.video_status === "succeeded")
   const hasRender = Boolean(detail.project.final_video_url)
@@ -579,9 +617,10 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     if (id === 1) return Boolean(detail?.project.brand_brief.brandName)
     if (id === 2) return hasConcept
     if (id === 3) return hasScenes
-    if (id === 4) return hasFrames
-    if (id === 5) return hasVideos
-    if (id === 6) return hasRender
+    if (id === 4) return hasVoice || hasFrames
+    if (id === 5) return hasFrames
+    if (id === 6) return hasVideos
+    if (id === 7) return hasRender
     return hasRender
   }
 
@@ -714,18 +753,38 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           characters={detail.characters}
           savingShotId={savingShotId}
           savingPlateId={savingPlateId}
-          generatingFrames={generatingFrames}
           onSaveShot={handleSaveShot}
           onSaveDecorPrompt={handleSaveDecorPrompt}
           onSaveCharacterPrompt={handleSaveCharacterPrompt}
           musicBedStyle={detail.project.sound_bible.musicBedStyle}
           savingSoundtrack={savingPlateId === "soundtrack"}
           onSaveSoundtrackBrief={handleSaveSoundtrackBrief}
-          onGenerateAllFrames={() => handleGenerateAllFrames()}
+          onProceedToVoice={() => setStep(5)}
         />
       ) : null}
 
       {step === 5 ? (
+        <StepVoice
+          key={`voice-${detail.project.settings.voiceId}-${detail.project.updated_at}`}
+          settings={detail.project.settings}
+          scenes={detail.scenes}
+          saving={saving}
+          savingShotId={savingShotId}
+          generatingFrames={generatingFrames}
+          onSaveVoiceSettings={async (voicePatch) => {
+            await patchProject({
+              settings: { ...detail.project.settings, ...voicePatch },
+            })
+          }}
+          onSaveShotVoiceover={async (shotId, voiceoverText) => {
+            await handleSaveShot(shotId, { voiceoverText })
+          }}
+          onGenerateBoardAndVoiceovers={() => handleGenerateAllFrames()}
+          onGoToBoard={() => setStep(6)}
+        />
+      ) : null}
+
+      {step === 6 ? (
         <StepFrames
           scenes={detail.scenes}
           decors={detail.decors}
@@ -735,8 +794,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           logoUrl={selectedLogoUrl}
           logoPosition={detail.project.settings.logoPosition}
           hasPresenter={detail.project.settings.hasPresenter}
+          selectedVoiceName={detail.project.settings.voiceName}
+          hasSelectedVoice={Boolean(detail.project.settings.voiceId)}
           generatingFrames={generatingFrames}
           regeneratingShotId={regeneratingFrameShotId}
+          regeneratingVoiceShotId={regeneratingVoiceShotId}
           regeneratingDecorId={regeneratingDecorId}
           regeneratingCharacterId={regeneratingCharacterId}
           startingVideos={startingVideos}
@@ -744,11 +806,12 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           onRegenerateDecor={handleRegenerateDecor}
           onRegenerateCharacter={handleRegenerateCharacter}
           onRegenerateShotFrame={handleRegenerateShotFrame}
+          onRegenerateShotVoiceover={handleRegenerateShotVoiceover}
           onAnimateAllVideos={handleAnimateAllVideos}
         />
       ) : null}
 
-      {step === 6 ? (
+      {step === 7 ? (
         <StepVideos
           scenes={detail.scenes}
           aspectRatio={detail.project.settings.aspectRatio}
@@ -771,11 +834,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
               transitionDurationSec,
             })
           }}
-          onProceedToRender={() => setStep(7)}
+          onProceedToRender={() => setStep(8)}
         />
       ) : null}
 
-      {step === 7 ? (
+      {step === 8 ? (
         <StepRender
           title={detail.project.title}
           brandBrief={detail.project.brand_brief}

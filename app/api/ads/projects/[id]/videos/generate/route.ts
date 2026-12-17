@@ -2,10 +2,12 @@ import { NextResponse } from "next/server"
 
 import {
   adCharacterPlateSchema,
+  adDecorPlateSchema,
   adSettingsSchema,
   generateVideosRequestSchema,
   soundBibleSchema,
   type AdCharacterPlate,
+  type AdDecorPlate,
 } from "@/lib/ads/schemas"
 import type { AdAssetRow, AdSceneRow, AdShotRow } from "@/lib/ads/types"
 import { requireAdminUser } from "@/lib/organizer/auth"
@@ -38,7 +40,7 @@ export async function POST(request: Request, context: RouteContext) {
     const admin = createAdminClient()
     const { data: project, error: projErr } = await admin
       .from("ad_projects")
-      .select("id, user_id, settings, sound_bible, scene_characters")
+      .select("id, user_id, settings, sound_bible, scene_decors, scene_characters")
       .eq("id", projectId)
       .eq("user_id", auth.user.id)
       .maybeSingle()
@@ -52,6 +54,13 @@ export async function POST(request: Request, context: RouteContext) {
 
     const settings = adSettingsSchema.parse(project.settings ?? {})
     const soundBible = soundBibleSchema.parse(project.sound_bible ?? {})
+    const sceneDecors: AdDecorPlate[] = Array.isArray(project.scene_decors)
+      ? project.scene_decors
+          .map((item) => adDecorPlateSchema.safeParse(item))
+          .filter((r) => r.success)
+          .map((r) => r.data)
+      : []
+    const decorById = new Map(sceneDecors.map((d) => [d.id, d]))
     const sceneCharacters: AdCharacterPlate[] = Array.isArray(
       project.scene_characters,
     )
@@ -99,10 +108,7 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const missingFrames = targetShots.filter((s) => {
-      if (s.omni_mode === "first_last") {
-        return !s.start_frame_path || !s.end_frame_path
-      }
-      if (s.omni_mode === "first_frame" || s.omni_mode === "first_frame_with_refs") {
+      if (s.omni_mode !== "reference") {
         return !s.start_frame_path
       }
       return false
@@ -165,23 +171,35 @@ export async function POST(request: Request, context: RouteContext) {
             : fallbackProductAssets
           : []
 
+        const sceneDecor =
+          !isBrandingScene && scene?.decor_id
+            ? (decorById.get(scene.decor_id) ?? null)
+            : null
+        const decorEntry =
+          sceneDecor && sceneDecor.imagePath
+            ? [
+                {
+                  path: sceneDecor.imagePath,
+                  label: `environment & lighting reference (Decor: "${sceneDecor.name}")`,
+                },
+              ]
+            : []
+
         const labeledEntries: Array<{ path: string; label: string }> =
           shot.omni_mode === "reference"
             ? [
-                ...generatedRefs.map((path, idx) => ({
-                  path,
-                  label: `generated visual reference plate ${idx + 1}`,
-                })),
+                ...decorEntry,
                 ...productAssetsForShot.map((asset) => ({
                   path: asset.storage_path,
-                  label: `real product reference (${asset.label || asset.kind.replace(/_/g, " ")})`,
+                  label: `real product appearance reference (${asset.label || asset.kind.replace(/_/g, " ")})`,
                 })),
                 ...sceneCharEntries,
+                ...generatedRefs.slice(0, 1).map((path) => ({
+                  path,
+                  label: "scene prop / detail reference plate",
+                })),
               ]
-            : productAssetsForShot.map((asset) => ({
-                path: asset.storage_path,
-                label: asset.label || asset.kind.replace(/_/g, " "),
-              }))
+            : []
 
         const extraRefPaths = labeledEntries.map((entry) => entry.path)
         const referenceLabels = labeledEntries.map((entry) => entry.label)
@@ -197,8 +215,12 @@ export async function POST(request: Request, context: RouteContext) {
             .eq("id", shot.id)
 
           const started = await startAdGeminiOmniTask({
-            mode: isBrandingScene ? "first_frame" : shot.omni_mode,
+            mode:
+              isBrandingScene || shot.omni_mode !== "reference"
+                ? "first_frame"
+                : "reference",
             isBrandingScene,
+            includeProduct,
             videoPrompt: shot.video_prompt,
             cameraMovement: shot.camera_movement,
             audioDirection: shot.audio_direction,

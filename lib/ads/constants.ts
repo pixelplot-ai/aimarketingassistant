@@ -75,31 +75,19 @@ export type AdSceneRole = (typeof AD_SCENE_ROLES)[number]
 export const AD_SCENE_PACINGS = ["slow", "medium", "dynamic"] as const
 export type AdScenePacing = (typeof AD_SCENE_PACINGS)[number]
 
-export const AD_CONCEPT_OMNI_MODES = [
-  "first_frame",
-  "reference",
-  "first_last",
-] as const
+export const AD_CONCEPT_OMNI_MODES = ["first_frame", "reference"] as const
 export type AdConceptOmniMode = (typeof AD_CONCEPT_OMNI_MODES)[number]
 
 export const AD_CONCEPT_OMNI_MODE_LABELS: Record<AdConceptOmniMode, string> = {
   first_frame: "First Frame",
   reference: "Reference Images",
-  first_last: "First–Last Frame",
 }
 
-export const AD_OMNI_MODES = [
-  "first_frame",
-  "first_frame_with_refs",
-  "first_last",
-  "reference",
-] as const
+export const AD_OMNI_MODES = ["first_frame", "reference"] as const
 export type AdOmniMode = (typeof AD_OMNI_MODES)[number]
 
 export const AD_OMNI_MODE_LABELS: Record<AdOmniMode, string> = {
   first_frame: "First Frame (locked start)",
-  first_frame_with_refs: "First Frame + Product Angles",
-  first_last: "First & Last Frame Transition",
   reference: "Multi-Reference Action",
 }
 
@@ -287,6 +275,14 @@ export const AD_SHOT_IMAGE_STATUSES = [
   "failed",
 ] as const
 export type AdShotImageStatus = (typeof AD_SHOT_IMAGE_STATUSES)[number]
+
+export const AD_SHOT_VOICEOVER_STATUSES = [
+  "pending",
+  "generating",
+  "ready",
+  "failed",
+] as const
+export type AdShotVoiceoverStatus = (typeof AD_SHOT_VOICEOVER_STATUSES)[number]
 
 export const AD_SHOT_VIDEO_STATUSES = [
   "pending",

@@ -6,6 +6,7 @@ import {
   ChevronUpIcon,
   ClapperboardIcon,
   Loader2Icon,
+  MicIcon,
   RefreshCwIcon,
   SlidersHorizontalIcon,
   Volume2Icon,
@@ -22,7 +23,6 @@ import {
   AD_JSON2VIDEO_TRANSITION_STYLES,
   AD_OMNI_MODE_LABELS,
   AD_OMNI_MODES,
-  AD_SHOT_FIRST_LAST_MAX_SEC,
   AD_SHOT_MAX_SEC,
   AD_SHOT_MIN_SEC,
   type AdAspectRatio,
@@ -285,6 +285,23 @@ export function StepVideos({
                 </button>
               </div>
 
+              {shot.voiceover_url ? (
+                <div className="flex items-center gap-1.5 rounded-lg bg-muted/45 px-2 py-1 ring-1 ring-border/40">
+                  <MicIcon className="size-3 shrink-0 text-primary" />
+                  <audio
+                    controls
+                    preload="none"
+                    src={shot.voiceover_url}
+                    className="h-6 flex-1"
+                  />
+                  {shot.voiceover_duration_sec != null ? (
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {Number(shot.voiceover_duration_sec).toFixed(1)}s
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
               {isOpen ? (
                 <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
                   {flatIdx > 0 ? (
@@ -356,20 +373,13 @@ export function StepVideos({
                         type="number"
                         className="h-7 text-xs"
                         min={AD_SHOT_MIN_SEC}
-                        max={
-                          draft.omniMode === "first_last"
-                            ? AD_SHOT_FIRST_LAST_MAX_SEC
-                            : AD_SHOT_MAX_SEC
-                        }
+                        max={AD_SHOT_MAX_SEC}
                         step={1}
                         value={draft.durationSec}
                         onChange={(e) => {
                           const next = Number(e.target.value)
                           if (!Number.isFinite(next)) return
-                          const max =
-                            draft.omniMode === "first_last"
-                              ? AD_SHOT_FIRST_LAST_MAX_SEC
-                              : AD_SHOT_MAX_SEC
+                          const max = AD_SHOT_MAX_SEC
                           updateDraft(shot, {
                             durationSec: Math.min(
                               max,
@@ -388,13 +398,9 @@ export function StepVideos({
                         value={draft.omniMode}
                         onChange={(e) => {
                           const omniMode = e.target.value as AdOmniMode
-                          const max =
-                            omniMode === "first_last"
-                              ? AD_SHOT_FIRST_LAST_MAX_SEC
-                              : AD_SHOT_MAX_SEC
                           updateDraft(shot, {
                             omniMode,
-                            durationSec: Math.min(draft.durationSec, max),
+                            durationSec: Math.min(draft.durationSec, AD_SHOT_MAX_SEC),
                           })
                         }}
                       >

@@ -15,7 +15,6 @@ import {
   AD_SCENE_PACINGS,
   AD_SCENE_ROLES,
   AD_SHOT_CONCEPT_MAX_SEC,
-  AD_SHOT_FIRST_LAST_MAX_SEC,
   AD_SHOT_MAX_SEC,
   AD_SHOT_MIN_SEC,
 } from "@/lib/ads/constants"
@@ -75,6 +74,9 @@ export const adSettingsSchema = z.object({
   enableEndCard: z.boolean().default(true),
   logoPosition: z.enum(AD_LOGO_POSITIONS).default("top-right"),
   creativeNotes: z.string().trim().max(800).default(""),
+  voiceId: z.string().trim().max(120).default(""),
+  voiceName: z.string().trim().max(160).default(""),
+  voiceVolume: z.number().min(0).max(100).default(100),
 })
 
 export type AdSettings = z.infer<typeof adSettingsSchema>
@@ -258,6 +260,7 @@ export type AdConceptScene = z.infer<typeof adConceptSceneSchema>
 export const adConceptSchema = z.object({
   title: z.string().trim().max(140).default(""),
   creativeAngle: z.string().trim().max(900).default(""),
+  fullVoiceover: z.string().trim().max(2400).default(""),
   closingSlogan: z.string().trim().max(140).default(""),
   overview: z.string().trim().max(2400).default(""),
   structureSummary: z.string().trim().max(800).default(""),
@@ -337,24 +340,13 @@ export const patchAdShotSchema = z
     imagePrompts: z.array(z.string().trim().max(3000)).max(4).optional(),
     videoPrompt: z.string().trim().max(4000).optional(),
     audioDirection: z.string().trim().max(1500).optional(),
+    voiceoverText: z.string().trim().max(800).optional(),
     overlayText: z.string().trim().max(140).optional(),
     audioVolume: z.number().min(0).max(10).optional(),
     transitionStyle: z.enum(AD_JSON2VIDEO_TRANSITION_STYLES).optional(),
     transitionDurationSec: z.number().min(0.15).max(1.0).optional(),
     refAssetIds: z.array(z.string().uuid()).max(10).optional(),
     seed: z.number().int().min(0).max(2147483647).nullable().optional(),
-  })
-  .superRefine((data, ctx) => {
-    if (
-      data.omniMode === "first_last" &&
-      data.durationSec != null &&
-      data.durationSec > AD_SHOT_FIRST_LAST_MAX_SEC
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: `First & last frame shots must be between ${AD_SHOT_MIN_SEC}s and ${AD_SHOT_FIRST_LAST_MAX_SEC}s.`,
-      })
-    }
   })
 
 export const generateFramesRequestSchema = z.object({
@@ -410,8 +402,9 @@ function coerceOmniMode(value: unknown): (typeof AD_OMNI_MODES)[number] {
   if ((AD_OMNI_MODES as readonly string[]).includes(raw)) {
     return raw as (typeof AD_OMNI_MODES)[number]
   }
-  if (/first_last|last_frame|interpolation|start_end/.test(raw)) return "first_last"
-  if (/with_ref|extra_ref|angle/.test(raw)) return "first_frame_with_refs"
+  if (/first_last|last_frame|interpolation|start_end|with_ref|extra_ref/.test(raw)) {
+    return "first_frame"
+  }
   if (/reference|multi|lifestyle|r2v/.test(raw)) return "reference"
   return "first_frame"
 }
@@ -534,6 +527,11 @@ export const directorPlanOutputSchema = z.object({
               audioDirection: z
                 .unknown()
                 .transform((value) => clipText(value, 1200))
+                .default(""),
+              voiceoverText: z
+                .unknown()
+                .optional()
+                .transform((value) => clipText(value, 800))
                 .default(""),
               overlayText: z
                 .unknown()

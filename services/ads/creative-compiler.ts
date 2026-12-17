@@ -12,6 +12,17 @@ import {
 } from "@/lib/ads/schemas"
 import { createAdminClient } from "@/services/supabase/admin"
 
+type ToneTag =
+  | "technical"
+  | "professional"
+  | "premium"
+  | "editorial"
+  | "sensory"
+  | "warm"
+  | "direct"
+  | "bold"
+  | "playful"
+
 interface PlaybookRow {
   creative_style: string
   creative_approach: string
@@ -33,6 +44,9 @@ interface HookRow {
   compatible_approaches: string[] | null
   offering_types: string[] | null
   requires_product_photo: boolean
+  requires_human?: boolean | null
+  tone_tags?: string[] | null
+  incompatible_narrative_slugs?: string[] | null
   preferred_omni_mode: string
   weight: number
 }
@@ -47,6 +61,8 @@ interface NarrativeRow {
   compatible_approaches: string[] | null
   offering_types: string[] | null
   requires_presenter: boolean
+  requires_human?: boolean | null
+  tone_tags?: string[] | null
   weight: number
 }
 
@@ -59,6 +75,7 @@ interface MotionRow {
   camera_prompt_snippet: string
   video_prompt_snippet: string
   requires_product_photo: boolean
+  requires_human?: boolean | null
   weight: number
 }
 
@@ -72,7 +89,131 @@ interface AudioRow {
   foley_direction: string
   music_direction: string
   pacing_rule: string
+  tone_tags?: string[] | null
   weight: number
+}
+
+interface BrandToneProfile {
+  desired: Set<ToneTag>
+  disallowed: Set<ToneTag>
+}
+
+function inferBrandToneProfile(
+  brandBrief: BrandBrief,
+  settings: AdSettings,
+): BrandToneProfile {
+  const haystack = [
+    brandBrief.brandTone,
+    brandBrief.category,
+    brandBrief.summary,
+    brandBrief.targetAudience,
+    brandBrief.productName,
+    settings.creativeNotes,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+
+  const desired = new Set<ToneTag>()
+  const disallowed = new Set<ToneTag>()
+
+  const isPlayful =
+    /\b(fun|playful|witty|ironic|humor|humorous|comedy|comedic|sarcastic|quirky|amuzant|juc[aă]u[sș]|ironic[aă]?|hazliu|glume[tț])\b/i.test(
+      haystack,
+    )
+  const isTechnical =
+    /\b(technical|tehnic|agricol|agricultur|industrial|medical|pharma|clinic|clinic[aă]|b2b|engineering|ingineri|chimic|fungicid|erbicid|seminte|fermier|farm|enterprise|software|finance|financiar|legal|juridic|construc[tț]ii|auto|mecanic)\b/i.test(
+      haystack,
+    )
+  const isProfessional =
+    /\b(professional|profesional|expert|autoritar|serios|trust|credibil|oficial|corporate|consultan[tț]|business|clinic|certificat)\b/i.test(
+      haystack,
+    )
+  const isPremium =
+    /\b(luxury|lux|premium|prestige|editorial|high[- ]end|boutique|artisan|artizanal|rafinat|elegant|exclusiv|fine|perfume|parfum|jewel|bijuter|wine|vin)\b/i.test(
+      haystack,
+    )
+  const isSensory =
+    /\b(sensory|senzorial|aroma|arom[aă]|textur[aă]|coffee|cafea|chocolate|ciocolat|skincare|beauty|cosmetic|spa|fragrance|parfum|gourmet|culinar|taste|gust)\b/i.test(
+      haystack,
+    )
+  const isWarm =
+    /\b(warm|cald|human|uman|family|famili|friendly|prietenos|natural|organic|bio|biologic|eco|care|grij[aă]|home|acas[aă]|wellness|s[aă]n[aă]tate)\b/i.test(
+      haystack,
+    )
+  const isBold =
+    /\b(bold|energetic|urgent|fast|rapid|performance|sport|fitness|sale|discount|reducere|ofert[aă]|promo|impact|puternic|dinamic)\b/i.test(
+      haystack,
+    )
+
+  if (isTechnical) {
+    desired.add("technical")
+    desired.add("professional")
+    desired.add("direct")
+  }
+  if (isProfessional) {
+    desired.add("professional")
+    desired.add("direct")
+  }
+  if (isPremium) {
+    desired.add("premium")
+    desired.add("editorial")
+  }
+  if (isSensory) {
+    desired.add("sensory")
+  }
+  if (isWarm) {
+    desired.add("warm")
+  }
+  if (isBold) {
+    desired.add("bold")
+    desired.add("direct")
+  }
+  if (isPlayful) {
+    desired.add("playful")
+  }
+
+  // Prevent random comedy/deadpan irony from leaking into serious technical, medical, or luxury brands
+  if ((isTechnical || isProfessional || isPremium) && !isPlayful) {
+    disallowed.add("playful")
+  }
+
+  return { desired, disallowed }
+}
+
+function isToneBlocked(
+  tags: string[] | null | undefined,
+  profile: BrandToneProfile,
+): boolean {
+  if (!tags || tags.length === 0 || profile.disallowed.size === 0) return false
+  const hasDisallowed = tags.some((t) => profile.disallowed.has(t as ToneTag))
+  if (!hasDisallowed) return false
+  // Block if the item leans predominantly on a disallowed tone (e.g. playful+bold with no matching desired tone)
+  const hasStrongDesiredMatch = tags.some(
+    (t) =>
+      profile.desired.has(t as ToneTag) &&
+      !profile.disallowed.has(t as ToneTag) &&
+      t !== "bold",
+  )
+  return !hasStrongDesiredMatch
+}
+
+function computeToneMultiplier(
+  tags: string[] | null | undefined,
+  profile: BrandToneProfile,
+): number {
+  if (!tags || tags.length === 0) return 1
+  let matches = 0
+  for (const tag of tags) {
+    if (profile.desired.has(tag as ToneTag)) {
+      matches += 1
+    }
+  }
+  const hasDisallowed = tags.some((t) => profile.disallowed.has(t as ToneTag))
+  if (hasDisallowed && matches === 0) return 0.15
+  if (matches >= 2) return 2.8
+  if (matches === 1) return 1.8
+  return 1
 }
 
 function coerceConceptMode(raw: string): AdConceptOmniMode {
@@ -87,27 +228,79 @@ function includesOrEmpty(list: string[] | null | undefined, val: string): boolea
   return list.includes(val)
 }
 
-function pickWeighted<T extends { slug: string; weight?: number }>(
+function pickWeighted<
+  T extends { slug: string; weight?: number; tone_tags?: string[] | null },
+>(
   items: T[],
   avoidStrict: Set<string>,
   avoidSoft: Set<string>,
+  toneProfile?: BrandToneProfile,
 ): T | null {
   if (items.length === 0) return null
-  const withoutStrict = items.filter((item) => !avoidStrict.has(item.slug))
-  const pool = withoutStrict.length > 0 ? withoutStrict : items
+
+  const toneSafe = toneProfile
+    ? items.filter((item) => !isToneBlocked(item.tone_tags, toneProfile))
+    : items
+  const tonePool = toneSafe.length > 0 ? toneSafe : items
+
+  const withoutStrict = tonePool.filter((item) => !avoidStrict.has(item.slug))
+  const pool = withoutStrict.length > 0 ? withoutStrict : tonePool
   const withoutSoft = pool.filter((item) => !avoidSoft.has(item.slug))
   const preferred = withoutSoft.length > 0 ? withoutSoft : pool
 
-  const totalWeight = preferred.reduce(
-    (sum, item) => sum + Math.max(1, Number(item.weight ?? 10)),
-    0,
-  )
+  const weighted = preferred.map((item) => {
+    const base = Math.max(1, Number(item.weight ?? 10))
+    const mult = toneProfile
+      ? computeToneMultiplier(item.tone_tags, toneProfile)
+      : 1
+    return { item, score: Math.max(0.1, base * mult) }
+  })
+
+  const totalWeight = weighted.reduce((sum, entry) => sum + entry.score, 0)
   let roll = Math.random() * totalWeight
-  for (const item of preferred) {
-    roll -= Math.max(1, Number(item.weight ?? 10))
-    if (roll <= 0) return item
+  for (const entry of weighted) {
+    roll -= entry.score
+    if (roll <= 0) return entry.item
   }
-  return preferred[preferred.length - 1] ?? null
+  return weighted[weighted.length - 1]?.item ?? null
+}
+
+function buildRoleSlotsFromPlaybook(
+  playbook: AdCreativeRecipe["playbook"],
+): Array<{ label: string; roles: string[] }> {
+  const roleAliasMap: Record<string, string[]> = {
+    hook: ["hook", "problem"],
+    problem: ["problem", "hook"],
+    demo: ["demo", "proof", "problem"],
+    benefit: ["benefit", "proof", "demo"],
+    proof: ["proof", "demo", "benefit"],
+    hero: ["hero", "cta", "benefit"],
+    cta: ["cta", "hero"],
+  }
+
+  const seen = new Set<string>()
+  const slots: Array<{ label: string; roles: string[] }> = []
+
+  for (const beat of playbook.beatArchitecture) {
+    const role = beat.role.trim().toLowerCase()
+    if (!role || seen.has(role)) continue
+    seen.add(role)
+    slots.push({
+      label: role,
+      roles: roleAliasMap[role] ?? [role, "demo", "hero"],
+    })
+  }
+
+  if (slots.length >= 3) {
+    return slots.slice(0, 4)
+  }
+
+  return [
+    { label: "hook", roles: ["hook", "problem"] },
+    { label: "demo", roles: ["demo", "problem", "proof"] },
+    { label: "benefit", roles: ["benefit", "proof", "demo"] },
+    { label: "hero", roles: ["hero", "cta"] },
+  ]
 }
 
 function fallbackPlaybook(settings: AdSettings): AdCreativeRecipe["playbook"] {
@@ -184,6 +377,8 @@ export async function compileCreativeRecipe(input: {
   const motions = (motionsRes.data ?? []) as MotionRow[]
   const audioStyles = (audioRes.data ?? []) as AudioRow[]
 
+  const toneProfile = inferBrandToneProfile(input.brandBrief, input.settings)
+
   // Collect recently used slugs for anti-repetition
   const recentHookSlugs = new Set<string>()
   const recentNarrativeSlugs = new Set<string>()
@@ -243,26 +438,7 @@ export async function compileCreativeRecipe(input: {
       }
     : fallbackPlaybook(input.settings)
 
-  // 2. Hook selection (strictly filtered by style, approach, offering, product availability)
-  const eligibleHooks = hooks.filter(
-    (h) =>
-      includesOrEmpty(h.compatible_styles, style) &&
-      includesOrEmpty(h.compatible_approaches, approach) &&
-      includesOrEmpty(h.offering_types, offering) &&
-      (!h.requires_product_photo || input.hasProductPhotos),
-  )
-  const fallbackHooks = hooks.filter(
-    (h) =>
-      includesOrEmpty(h.compatible_styles, style) &&
-      (!h.requires_product_photo || input.hasProductPhotos),
-  )
-  const chosenHook = pickWeighted(
-    eligibleHooks.length > 0 ? eligibleHooks : fallbackHooks.length > 0 ? fallbackHooks : hooks,
-    strictHookAvoid,
-    recentHookSlugs,
-  )
-
-  // 3. Narrative Device selection
+  // 2. Narrative Device selection FIRST so Hook and Audio stay coherent with the story arc
   const eligibleNarratives = narratives.filter(
     (n) =>
       includesOrEmpty(n.compatible_styles, style) &&
@@ -275,17 +451,67 @@ export async function compileCreativeRecipe(input: {
       includesOrEmpty(n.compatible_styles, style) &&
       (!n.requires_presenter || input.settings.hasPresenter),
   )
-  const chosenNarrative = pickWeighted(
+  const baseNarratives =
     eligibleNarratives.length > 0
       ? eligibleNarratives
       : fallbackNarratives.length > 0
         ? fallbackNarratives
-        : narratives,
+        : narratives
+
+  const nonHumanNarratives = !input.settings.hasPresenter
+    ? baseNarratives.filter((n) => !n.requires_human)
+    : baseNarratives
+  const narrativePool =
+    nonHumanNarratives.length > 0 ? nonHumanNarratives : baseNarratives
+
+  const chosenNarrative = pickWeighted(
+    narrativePool,
     strictNarrativeAvoid,
     recentNarrativeSlugs,
+    toneProfile,
   )
 
-  // 4. Audio Archetype selection
+  // 3. Hook selection (filtered by style, approach, offering, product availability, AND narrative compatibility)
+  const isHookCompatibleWithNarrative = (h: HookRow) => {
+    if (!chosenNarrative) return true
+    const blocked = h.incompatible_narrative_slugs ?? []
+    return !blocked.includes(chosenNarrative.slug)
+  }
+
+  const eligibleHooks = hooks.filter(
+    (h) =>
+      includesOrEmpty(h.compatible_styles, style) &&
+      includesOrEmpty(h.compatible_approaches, approach) &&
+      includesOrEmpty(h.offering_types, offering) &&
+      (!h.requires_product_photo || input.hasProductPhotos) &&
+      isHookCompatibleWithNarrative(h),
+  )
+  const fallbackHooks = hooks.filter(
+    (h) =>
+      includesOrEmpty(h.compatible_styles, style) &&
+      (!h.requires_product_photo || input.hasProductPhotos) &&
+      isHookCompatibleWithNarrative(h),
+  )
+  const baseHooks =
+    eligibleHooks.length > 0
+      ? eligibleHooks
+      : fallbackHooks.length > 0
+        ? fallbackHooks
+        : hooks
+
+  const nonHumanHooks = !input.settings.hasPresenter
+    ? baseHooks.filter((h) => !h.requires_human)
+    : baseHooks
+  const hookPool = nonHumanHooks.length > 0 ? nonHumanHooks : baseHooks
+
+  const chosenHook = pickWeighted(
+    hookPool,
+    strictHookAvoid,
+    recentHookSlugs,
+    toneProfile,
+  )
+
+  // 4. Audio Archetype selection (tone-aware + coherent with Hook & Narrative)
   const eligibleAudio = audioStyles.filter(
     (a) =>
       includesOrEmpty(a.compatible_styles, style) &&
@@ -294,30 +520,52 @@ export async function compileCreativeRecipe(input: {
   const fallbackAudio = audioStyles.filter((a) =>
     includesOrEmpty(a.compatible_styles, style),
   )
-  const chosenAudio = pickWeighted(
+  let audioPool =
     eligibleAudio.length > 0
       ? eligibleAudio
       : fallbackAudio.length > 0
         ? fallbackAudio
-        : audioStyles,
+        : audioStyles
+
+  if (chosenHook?.slug === "sound_first_asmr") {
+    const foleyLed = audioPool.filter((a) =>
+      [
+        "asmr_foley_first",
+        "cinematic_sparse_breath",
+        "rhythmic_foley_sync",
+        "authoritative_expert",
+      ].includes(a.slug),
+    )
+    if (foleyLed.length > 0) audioPool = foleyLed
+  }
+
+  const chosenAudio = pickWeighted(
+    audioPool,
     strictAudioAvoid,
     recentAudioSlugs,
+    toneProfile,
   )
 
-  // 5. Select 3-4 distinct Omni Motion Techniques mapped across story roles
+  // 5. Select distinct Omni Motion Techniques aligned to Playbook beat roles
   const eligibleMotions = motions.filter(
     (m) =>
       includesOrEmpty(m.compatible_styles, style) &&
       (!m.requires_product_photo || input.hasProductPhotos),
   )
-  const motionPool = eligibleMotions.length > 0 ? eligibleMotions : motions
+  const baseMotionPool = eligibleMotions.length > 0 ? eligibleMotions : motions
 
-  const roleSlots: Array<{ label: string; roles: string[] }> = [
-    { label: "hook", roles: ["hook", "problem"] },
-    { label: "demo", roles: ["demo", "problem", "proof"] },
-    { label: "benefit", roles: ["benefit", "proof", "demo"] },
-    { label: "hero", roles: ["hero", "cta"] },
-  ]
+  const storyExpectsHuman =
+    input.settings.hasPresenter ||
+    Boolean(chosenHook?.requires_human) ||
+    Boolean(chosenNarrative?.requires_human)
+
+  const humanFilteredMotions = !storyExpectsHuman
+    ? baseMotionPool.filter((m) => !m.requires_human)
+    : baseMotionPool
+  const motionPool =
+    humanFilteredMotions.length >= 4 ? humanFilteredMotions : baseMotionPool
+
+  const roleSlots = buildRoleSlotsFromPlaybook(playbook)
 
   const pickedMotionSlugs = new Set<string>()
   const motionTechniques: AdCreativeRecipe["motionTechniques"] = []
@@ -437,24 +685,26 @@ export function buildConceptCreativeDirective(
     .join("\n")
 
   return [
+    "PRIORITY ORDER: 1) Brand brief truth & authentic tone -> 2) Playbook story beats -> 3) Opening hook & narrative engine -> 4) Audio & camera palette.",
+    "",
     `PLAYBOOK — ${recipe.playbook.title}:`,
     `- Spine: ${recipe.playbook.narrativeSpine}`,
-    "- Story beats:",
+    "- Story beats (follow this progression; note the branding logo end-card is appended automatically after the final story beat):",
     beatsText,
     `- Pacing & Rhythm: ${recipe.playbook.pacingCurve} ${recipe.playbook.visualRhythmRules}`,
     `- Set Aesthetic: ${recipe.playbook.setDressingRules}`,
     `- Avoid: ${recipe.playbook.antiClicheRules}`,
     "",
-    `HOOK — "${recipe.hook.name}" (preferred mode: ${recipe.hook.preferredOmniMode}):`,
+    `OPENING HOOK — "${recipe.hook.name}" (preferred mode: ${recipe.hook.preferredOmniMode}):`,
     recipe.hook.promptInstruction,
     "",
     `NARRATIVE ENGINE — "${recipe.narrativeDevice.name}":`,
     `${recipe.narrativeDevice.promptInstruction} Visual motif: ${recipe.narrativeDevice.visualMotifRule}`,
     "",
-    `AUDIO ARCHETYPE — "${recipe.audioStyle.name}" (in ${languageLabel}):`,
+    `VOICE & FOLEY — "${recipe.audioStyle.name}" (in ${languageLabel}; zero music in individual clips):`,
     `Voice: ${recipe.audioStyle.voiceDirection} Foley: ${recipe.audioStyle.foleyDirection} Pacing: ${recipe.audioStyle.pacingRule}`,
     "",
-    "MOTION CUES (assign across story shots):",
+    "CAMERA VOCABULARY (draw from these techniques where they fit the beat naturally — never invent an awkward action just to force a move):",
     motionHints,
   ].join("\n")
 }
@@ -477,13 +727,11 @@ export function buildDirectorCreativeDirective(
     `- Rhythm: ${recipe.playbook.visualRhythmRules} ${recipe.playbook.pacingCurve}`,
     `- Avoid: ${recipe.playbook.antiClicheRules}`,
     "",
-    `SELECTED OMNI 1.2 MOTION TECHNIQUES (adapt naturally into ${languageLabel}):`,
+    `CAMERA & MOTION VOCABULARY (adapt naturally into ${languageLabel}; split static lens/angle into staticFraming and camera trajectory into cameraMovement; scale every move strictly to each shot's durationSec — never force a 6s move into a 3s shot):`,
     motionText,
     "",
-    `AUDIO ARCHETYPE — "${recipe.audioStyle.name}" (STRICTLY VOICE + DIEGETIC FOLEY ONLY, ZERO MUSIC IN CLIPS):`,
-    `- Voice: ${recipe.audioStyle.voiceDirection}`,
-    `- Diegetic action foley: ${recipe.audioStyle.foleyDirection}`,
-    `- NO background music / soundtrack / piano / cello / synth / beat inside individual clips (only physical action sounds + voice so the final mix has clean continuity).`,
-    `- Spoken timing: ${recipe.audioStyle.pacingRule}`,
+    `AUDIO & VOICEOVER ARCHETYPE — "${recipe.audioStyle.name}":`,
+    `- Separate ElevenLabs v4 voiceover tone (apply ONLY to voiceoverText with [audio tags]): ${recipe.audioStyle.voiceDirection} ${recipe.audioStyle.pacingRule}`,
+    `- Video clip audio (STRICTLY DIEGETIC FOLEY ONLY — ZERO VOICE, ZERO SPEECH, ZERO MUSIC in videoPrompt & audioDirection): ${recipe.audioStyle.foleyDirection}`,
   ].join("\n")
 }

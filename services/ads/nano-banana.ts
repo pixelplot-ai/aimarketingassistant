@@ -151,6 +151,15 @@ async function callNanoBanana3(input: {
   return extractOutputImage(data)
 }
 
+function stripHexCodes(text: string): string {
+  return text
+    .replace(/\s*\(\s*#[0-9a-fA-F]{3,8}\s*\)/g, "")
+    .replace(/\s+#[0-9a-fA-F]{3,8}\b/g, "")
+    .replace(/#[0-9a-fA-F]{3,8}\b/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+}
+
 export async function generateDecorPlate(input: {
   decorId: string
   decorName: string
@@ -162,8 +171,8 @@ export async function generateDecorPlate(input: {
 }): Promise<{ storagePath: string; mimeType: string }> {
   const prompt = [
     `Master commercial environment / decor reference plate ("${input.decorName}").`,
-    input.imagePrompt.trim(),
-    `Brand color harmony: primary ${input.brandBrief.primaryColor}, accent ${input.brandBrief.accentColor}.`,
+    stripHexCodes(input.imagePrompt),
+    `Brand color harmony (translate into natural material/light hues only — NEVER paint or write #hex codes anywhere): primary ${input.brandBrief.primaryColor}, accent ${input.brandBrief.accentColor}.`,
     "Render ONLY the empty physical location, architecture, furniture, surfaces, materials, and concrete lighting so multiple commercial shots can share this exact set seamlessly.",
     "No people, no hands, no invented products or packaging, no drawn brand logos, no text, no watermarks.",
     "Photorealistic commercial cinematography, natural imperfections, zero CGI sheen.",
@@ -196,8 +205,8 @@ export async function generateCharacterPlate(input: {
 }): Promise<{ storagePath: string; mimeType: string }> {
   const prompt = [
     `Master commercial casting identity portrait of ONE original, non-celebrity person ("${input.characterName}").`,
-    input.imagePrompt.trim(),
-    `Brand color harmony: primary ${input.brandBrief.primaryColor}, accent ${input.brandBrief.accentColor}.`,
+    stripHexCodes(input.imagePrompt),
+    `Brand color harmony (material/wardrobe hue only — NEVER paint #hex text): primary ${input.brandBrief.primaryColor}, accent ${input.brandBrief.accentColor}.`,
     "Clean neutral studio portrait (front three-quarter upper body view) with natural even lighting, sharp facial features, realistic skin texture, clear hairstyle, and visible wardrobe details so this exact person stays identical across every scene where they appear.",
     "No text, no drawn logos, no watermarks, no split collage borders.",
   ].join("\n")
@@ -307,10 +316,8 @@ function buildStoryboardFramePrompt(input: {
 
   const roleHeader =
     input.frameRole === "start"
-      ? "Commercial film opening keyframe still (Frame 0, ready for forward animation)."
-      : input.frameRole === "end"
-        ? "Commercial film closing keyframe still (End Frame for smooth transition)."
-        : `Commercial film visual reference plate #${(input.frameIndex ?? 0) + 1} (clean identity/decor/angle reference for video generation).`
+      ? "Commercial film opening still at t=0.0s (Frame 0, sharp focus, ZERO motion blur, poised BEFORE the main action finishes so forward animation flows naturally)."
+      : "Commercial film static detail/prop reference plate (clean, sharp, zero motion blur — visual ingredient for reference-to-video, NOT an animated action frame)."
 
   const visualBibleFallback = !input.hasDecorPlate
     ? [
@@ -336,17 +343,14 @@ function buildStoryboardFramePrompt(input: {
 
   return [
     roleHeader,
-    input.cameraMovement?.trim()
-      ? `Camera, shot framing & optics (lead priority): ${input.cameraMovement.trim()}`
-      : "",
-    `Scene & visual art direction: ${input.shotPrompt}`,
+    `Scene, static framing & t=0.0s composition: ${stripHexCodes(input.shotPrompt)}`,
     ...refInstructions,
     ...visualBibleFallback,
     input.productRefCount > 0 && input.visualBible.productFidelityRules
-      ? `Product fidelity: ${input.visualBible.productFidelityRules}`
+      ? `Product fidelity: ${stripHexCodes(input.visualBible.productFidelityRules)}`
       : "",
-    "Do not draw a brand logo, wordmark, app icon, or watermark anywhere in the frame — the real brand logo is overlaid separately without alteration.",
-    "Photorealistic commercial cinematography. No watermarks and no extra invented brand names.",
+    "Do not draw a brand logo, wordmark, hex color code, app icon, or watermark anywhere in the frame — the real brand logo is overlaid separately without alteration.",
+    "Photorealistic crisp still photograph with zero camera motion blur. No watermarks and no extra invented brand names.",
   ]
     .filter(Boolean)
     .join("\n")

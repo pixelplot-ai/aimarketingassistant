@@ -13,6 +13,7 @@ import {
   type AdScenePacing,
   type AdSceneRole,
 } from "@/lib/ads/constants"
+import { ELEVENLABS_V3_AUDIO_TAG_LAW } from "@/lib/ads/elevenlabs"
 import {
   adConceptSchema,
   type AdConcept,
@@ -45,7 +46,11 @@ const CONCEPT_RESPONSE_SCHEMA = {
     title: { type: "STRING" },
     creativeAngle: { type: "STRING" },
     fullVoiceover: { type: "STRING" },
-    overview: { type: "STRING" },
+    overview: {
+      type: "STRING",
+      description:
+        "Chronological start-to-finish narrative walkthrough of the actual filmable action across locations, beats, and ending — no abstract marketing summary.",
+    },
     closingSlogan: { type: "STRING" },
     closingSpokenLine: { type: "STRING" },
     decors: {
@@ -194,7 +199,7 @@ function coerceConceptMode(value: unknown): AdConceptOmniMode {
   if ((AD_CONCEPT_OMNI_MODES as readonly string[]).includes(raw)) {
     return raw as AdConceptOmniMode
   }
-  if (/last|interp|start_end|before_after/.test(raw)) return "first_last"
+  if (/last|interp|start_end|before_after/.test(raw)) return "first_frame"
   if (/ref|multi|r2v|angle/.test(raw)) return "reference"
   return "first_frame"
 }
@@ -331,11 +336,11 @@ const rawConceptOutputSchema = z.object({
             }),
           )
           .min(1)
-          .max(4),
+          .max(8),
       }),
     )
     .min(1)
-    .max(8),
+    .max(10),
 })
 
 function resolveLanguageDisplay(code: string): string {
@@ -343,8 +348,54 @@ function resolveLanguageDisplay(code: string): string {
   return match ? `${match.label} (${match.code})` : code
 }
 
+const FALLBACK_COPY_BY_LANG: Record<
+  string,
+  { slogan: string; endCardSummary: string; mainDecor: string; decorDesc: string }
+> = {
+  ro: {
+    slogan: "Calitate care se vede.",
+    endCardSummary: "Scena finală de branding cu logo central și mesaj scurt.",
+    mainDecor: "Decor principal",
+    decorDesc: "Decor principal al reclamei.",
+  },
+  en: {
+    slogan: "Built to perform.",
+    endCardSummary: "Final branding end-card with centered logo and short message.",
+    mainDecor: "Main Set",
+    decorDesc: "Primary physical setting of the commercial.",
+  },
+  es: {
+    slogan: "Resultados que se notan.",
+    endCardSummary: "Escena final de marca con logotipo central y mensaje breve.",
+    mainDecor: "Escenario principal",
+    decorDesc: "Escenario principal del anuncio.",
+  },
+  fr: {
+    slogan: "L'efficacité qui se voit.",
+    endCardSummary: "Plan final de marque avec logo centré et message court.",
+    mainDecor: "Décor principal",
+    decorDesc: "Décor principal du spot.",
+  },
+  de: {
+    slogan: "Qualität, die überzeugt.",
+    endCardSummary: "Abschließende Marken-Endcard mit zentriertem Logo und kurzem Slogan.",
+    mainDecor: "Hauptschauplatz",
+    decorDesc: "Hauptschauplatz des Werbespots.",
+  },
+  it: {
+    slogan: "Qualità che si vede.",
+    endCardSummary: "Scena finale di branding con logo centrale e messaggio breve.",
+    mainDecor: "Ambientazione principale",
+    decorDesc: "Ambientazione principale dello spot.",
+  },
+}
+
+function getFallbackCopy(langCode: string) {
+  return FALLBACK_COPY_BY_LANG[langCode.toLowerCase()] ?? FALLBACK_COPY_BY_LANG.en
+}
+
 const PACKAGING_MENTION_RE =
-  /\b(doz[aăe]|sticl[aăe]|cuti[ae]|ambalaj|etichet[aăe]|flacon|borcan|recipient|tub|pachet|can|bottle|box|jar|packaging|label)\b/i
+  /\b(doz[aăe]|sticl[aăe]|cuti[ae]|ambalaj|etichet[aăe]|flacon|borcan|recipient|tub|pachet|sac(?:ul|i)?|pung[aă]|can|bottle|box|jar|pouch|bag|packaging|label)\b/i
 
 export async function generateAdConcept(input: {
   brandBrief: BrandBrief
@@ -377,6 +428,10 @@ export async function generateAdConcept(input: {
     ? await loadAdProductVisionParts(referenceAssets, 2)
     : []
 
+  const fallbackCopy = getFallbackCopy(input.settings.language)
+  const isSingleRoomNarrative =
+    input.recipe.narrativeDevice.slug === "same_room_polarity"
+
   const creativeDirective = buildConceptCreativeDirective(
     input.recipe,
     languageLabel,
@@ -388,20 +443,23 @@ export async function generateAdConcept(input: {
     creativeDirective,
     "",
     "CRAFT PRINCIPLES (CLEAN, POSITIVE, SPECIFIC):",
-    `1. OUTPUT LANGUAGE: Write EVERY text field (title, creativeAngle, fullVoiceover, overview, closingSlogan, closingSpokenLine, decor/character names & descriptions, scene titles/summaries, shot beats & spokenLine) naturally in ${languageLabel}. Invent fresh narrative scene titles in ${languageLabel}.`,
+    `1. OUTPUT LANGUAGE & BRAND TONE: Write EVERY text field (including title, creativeAngle, overview, fullVoiceover, scenes, and shots) naturally in ${languageLabel}. Strictly match brandBrief.brandTone and targetAudience — if the brand is technical, professional, B2B, medical, or luxury, keep the voiceover and situations credible and grounded (zero forced jokes or awkward slang).`,
     productVisionParts.length > 0
-      ? "2. REAL PRODUCT INSPECTION: Study the attached product photo(s) first. Match the exact physical container (e.g., matte aluminum can with pull-tab vs. glass bottle vs. box), exact colors, real liquid appearance (e.g., clear/pale citrus sparkling water, not dark amber), and opening mechanism across every shot."
+      ? "2. REAL PRODUCT INSPECTION: Study the attached product photo(s) first. Match the exact physical packaging/format, materials, colors, contents, and opening or application mechanism across every shot where the product appears. Set includeProductPhoto=true ONLY on shots where the physical product itself is visible in frame; set includeProductPhoto=false and refAssetIndexes=[] on pure environment, texture, result, or reaction shots."
       : hasProductPhotos
-        ? "2. PRODUCT PRESENCE: Set includeProductPhoto=true only on shots where showing the product advances the story."
-        : "2. NO PRODUCT PHOTOS: Set includeProductPhoto=false on every shot and build the story purely through concrete setting, human action, and service outcome without inventing packaging.",
-    `3. STORY DURATION & VARIETY: Output ONLY the story scenes (do NOT include a logo/end-card scene in scenes — the system appends the branding end-card automatically from closingSlogan). Size the story shots (each ${AD_SHOT_MIN_SEC}-${AD_SHOT_CONCEPT_MAX_SEC}s) so their total lands between ${minStorySec}s and ${maxStorySec}s. Allow AT MOST ONE poised tabletop product shot in the whole ad; every other shot must stage a distinct physical action (hands gripping cold container, cracking pull-tab with mist burst, pouring over ice, lifting a glass to sip, candid human reaction, macro textures).`,
-    "4. ONE CONNECTED COMMERCIAL VOICEOVER: Write fullVoiceover FIRST as 3 to 5 connected, rhythmic, human sentences weaving 1 to 2 specific verified differentiators from brandBrief.keyBenefits seamlessly into natural speech (not disconnected bullet labels). Then slice that exact voiceover cleanly across the shots' spokenLine fields (~2 words/sec; leave spokenLine=\"\" on 1-2 shots where tactile foley carries the moment). Save the brand name sign-off exclusively for closingSpokenLine.",
-    "5. DECORS & CHARACTERS: Design 1 to 2 concrete physical decors belonging strictly to this brand's world (specific surfaces, architecture, lighting, 3-5 domain props) and reuse the same decorKey across scenes in that space. " +
+        ? "2. PRODUCT PRESENCE: Set includeProductPhoto=true only on shots where showing the physical product advances the story; set refAssetIndexes=[] when includeProductPhoto=false."
+        : "2. NO PRODUCT PHOTOS: Set includeProductPhoto=false and refAssetIndexes=[] on every shot and build the story purely through concrete setting, human action, and outcome without inventing packaging.",
+    `3. NARRATIVE-DRIVEN STRUCTURE, DURATION & MODE: Let the creative story and message decide how many scenes and shots are needed (fewer longer shots for calm/sustained stories, more shorter shots when multiple spaces or dynamic beats serve the message) — do NOT force a fixed shot count. Output ONLY story scenes (the 4s branding end-card is appended automatically from closingSlogan; the final story scene lands the payoff/CTA cleanly before it). Only keep two hard bounds: each shot is ${AD_SHOT_MIN_SEC}-${AD_SHOT_CONCEPT_MAX_SEC}s and total story duration lands between ${minStorySec}s and ${maxStorySec}s. Pick each shot's durationSec from the real physical time its action needs: 3s = ONE crisp micro-action; 4s = ONE complete action with clear landing; 5-6s = AT MOST TWO linked beats (action -> reaction/result, never 3 beats in 6s) or ONE wider camera travel. Choose omniMode purposefully: "first_frame" for precise gestures, product/object reveals, macros, or smooth glides from one clear opening frame; "reference" for full-body walking/turning, complex person+product motion, or multi-beat sequences. Allow AT MOST ONE static tabletop product shot.`,
+    `4. ONE CONNECTED COMMERCIAL VOICEOVER (ELEVENLABS v4 + AUDIO TAGS): Write fullVoiceover FIRST as 3 to 5 connected, rhythmic, human sentences weaving 1 to 2 specific verified differentiators from brandBrief.keyBenefits seamlessly into natural speech (not disconnected bullet labels). Then slice that exact voiceover cleanly across the shots' spokenLine fields (~2 spoken words/sec; leave spokenLine="" on 1-2 shots where tactile foley carries the moment). Save the brand name sign-off exclusively for closingSpokenLine. ${ELEVENLABS_V3_AUDIO_TAG_LAW}`,
+    (isSingleRoomNarrative
+      ? "5. DECORS & CHARACTERS: Keep the entire ad in ONE single concrete physical decor belonging strictly to this brand's real world (specific surfaces, architecture, lighting, 3-5 domain props) and reuse its decorKey in every scene. "
+      : "5. DECORS & CHARACTERS: Define as many concrete physical decors as the story genuinely needs (specific surfaces, architecture, lighting, 3-5 domain props belonging to this brand's real world), reusing the same decorKey whenever consecutive beats share the same space. ") +
       (input.settings.hasPresenter
         ? `Define the presenter (${input.settings.presenterDescription || "relatable adult matching audience"}) in characters and assign their key to the scenes where they appear.`
-        : "Define a character in characters only if a recurring visible person strengthens the story; assign them only to scenes where they appear."),
-    `6. CLOSING SLOGAN (FOR THE FINAL 4s BRAND END-CARD): Write closingSlogan as ONE crisp, memorable 3-6 word slogan in ${languageLabel} with NO brand name and NO URL. Write closingSpokenLine as "${input.brandBrief.brandName || "Brand"}. [closingSlogan]" (4-8 words; keep brand name untranslated).`,
-    "7. STAY FACTUAL: Use only facts from brandBrief and offerText. For first_last shots, keep Start and End on the exact same surface/decor with a smooth physically reachable transition.",
+        : "Define a character in characters ONLY if a recurring visible person genuinely strengthens this story (prefer hands-only or product/environment storytelling when no actor is needed); assign them only to scenes where they visibly appear."),
+    `6. CLOSING SLOGAN (FOR THE FINAL 4s BRAND END-CARD): Write closingSlogan as ONE crisp, memorable 3-6 word slogan in ${languageLabel} with NO brand name, NO URL, and NO audio tags. Write closingSpokenLine with 1 fitting English ElevenLabs audio tag at the start, e.g. "[warmly] ${input.brandBrief.brandName || "Brand"}. [closingSlogan]" (4-8 spoken words; keep brand name untranslated).`,
+    "7. AD STORY (overview) & FACTUAL ALIGNMENT: Write overview as a clear, chronological start-to-finish walkthrough of the actual visual action (4 to 6 natural sentences in " +
+      `${languageLabel}): state where the ad opens (exact location/decor) and what visibly happens first, how the action progresses step by step through each location/scene and how the product enters, and how it closes into the final payoff and brand sign-off. Never write abstract pitch blurbs like 'A dynamic spot about...' — narrate the concrete sequence matching your exact decors, characters, and scenes. Use only facts from brandBrief and offerText, ensure creativeAngle matches what visibly happens, and use only first_frame or reference modes.`,
     "",
     "BRAND BRIEF:",
     JSON.stringify(input.brandBrief, null, 2),
@@ -496,8 +554,8 @@ export async function generateAdConcept(input: {
   if (decors.length === 0) {
     decors.push({
       id: randomUUID(),
-      name: "Decor principal",
-      description: parsed.overview || "Decor principal al reclamei.",
+      name: fallbackCopy.mainDecor,
+      description: parsed.overview || fallbackCopy.decorDesc,
     })
   }
 
@@ -546,18 +604,18 @@ export async function generateAdConcept(input: {
           ? shot.includeProductPhoto || mentionsContainer
           : false
 
-        const mappedIds = hasProductPhotos
-          ? shot.refAssetIndexes
-              .map((idx) => referenceAssets[idx]?.id)
-              .filter((id): id is string => Boolean(id))
-          : []
-        const refAssetIds = !hasProductPhotos
-          ? []
-          : shot.omniMode === "reference" || includeProductPhoto
-            ? mappedIds.length > 0
+        const mappedIds =
+          hasProductPhotos && includeProductPhoto
+            ? shot.refAssetIndexes
+                .map((idx) => referenceAssets[idx]?.id)
+                .filter((id): id is string => Boolean(id))
+            : []
+        const refAssetIds =
+          !hasProductPhotos || !includeProductPhoto
+            ? []
+            : mappedIds.length > 0
               ? mappedIds
               : defaultPackshotIds
-            : []
         const omniMode: AdConceptOmniMode =
           !hasProductPhotos && shot.omniMode === "reference"
             ? "first_frame"
@@ -584,7 +642,7 @@ export async function generateAdConcept(input: {
   let cleanSlogan =
     parsed.closingSlogan.trim() ||
     input.settings.ctaText.trim() ||
-    "Gustul care rămâne."
+    fallbackCopy.slogan
   if (
     brandName &&
     cleanSlogan.toLowerCase().startsWith(brandName.toLowerCase())
@@ -593,7 +651,7 @@ export async function generateAdConcept(input: {
       .slice(brandName.length)
       .replace(/^[\s\-–—.:,]+/, "")
       .trim()
-    if (!cleanSlogan) cleanSlogan = "Gustul care rămâne."
+    if (!cleanSlogan) cleanSlogan = fallbackCopy.slogan
   }
 
   const closingSpoken =
@@ -607,7 +665,7 @@ export async function generateAdConcept(input: {
       title: "Brand End-Card",
       role: "branding",
       pacing: "slow",
-      summary: "Scena finală de branding cu logo central și mesaj scurt.",
+      summary: fallbackCopy.endCardSummary,
       decorId: null,
       characterIds: [],
       shots: [
@@ -627,6 +685,7 @@ export async function generateAdConcept(input: {
   return adConceptSchema.parse({
     title: parsed.title,
     creativeAngle: parsed.creativeAngle,
+    fullVoiceover: parsed.fullVoiceover,
     closingSlogan: cleanSlogan,
     overview: parsed.overview,
     structureSummary: "",

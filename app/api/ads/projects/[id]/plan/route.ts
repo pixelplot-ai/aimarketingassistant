@@ -133,13 +133,14 @@ export async function POST(_request: Request, context: RouteContext) {
           include_product_photo: includeProductPhoto,
           camera_movement: shot.cameraMovement,
           image_prompt: imagePrompts[0] ?? shot.imagePrompt,
-          end_image_prompt:
-            shot.omniMode === "first_last"
-              ? (imagePrompts[1] ?? shot.endImagePrompt ?? null)
-              : null,
+          end_image_prompt: null,
           image_prompts: imagePrompts,
           video_prompt: shot.videoPrompt,
           audio_direction: shot.audioDirection,
+          voiceover_text: shot.voiceoverText ?? "",
+          voiceover_status: (shot.voiceoverText ?? "").trim()
+            ? "pending"
+            : "ready",
           overlay_text: shot.overlayText,
           audio_volume: 1.0,
           transition_style: shot.transitionStyle ?? "fade",

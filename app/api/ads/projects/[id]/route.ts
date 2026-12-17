@@ -84,11 +84,17 @@ export async function PATCH(request: Request, context: RouteContext) {
         ...parsed.data.brandBrief,
       })
     }
+    const prevSettings = adSettingsSchema.parse(existing.settings ?? {})
+    let voiceIdChanged = false
     if (parsed.data.settings) {
-      updates.settings = adSettingsSchema.parse({
+      const nextSettings = adSettingsSchema.parse({
         ...(existing.settings ?? {}),
         ...parsed.data.settings,
       })
+      voiceIdChanged =
+        Boolean(nextSettings.voiceId) &&
+        nextSettings.voiceId !== prevSettings.voiceId
+      updates.settings = nextSettings
     }
     if (parsed.data.visualBible) {
       updates.visual_bible = visualBibleSchema.parse({
@@ -169,6 +175,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (updateErr) {
         return NextResponse.json({ error: updateErr.message }, { status: 500 })
       }
+    }
+
+    if (voiceIdChanged) {
+      await admin
+        .from("ad_shots")
+        .update({
+          voiceover_status: "pending",
+          voiceover_error: null,
+        })
+        .eq("project_id", id)
+        .eq("user_id", auth.user.id)
+        .neq("voiceover_text", "")
     }
 
     if (parsed.data.assetUpdates?.length) {

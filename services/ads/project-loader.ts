@@ -1,7 +1,9 @@
 import {
   AD_JSON2VIDEO_TRANSITION_STYLES,
+  AD_SHOT_VOICEOVER_STATUSES,
   AD_SOUNDTRACK_STATUSES,
   AD_SOUNDTRACK_VOLUME_PERCENT,
+  type AdShotVoiceoverStatus,
   type AdSoundtrackStatus,
   type AdTransitionStyle,
 } from "@/lib/ads/constants"
@@ -170,9 +172,7 @@ export async function loadAdProjectDetail(input: {
         const normalizedPrompts =
           rawPrompts.length > 0
             ? rawPrompts
-            : shot.omni_mode === "first_last"
-              ? [shot.image_prompt, shot.end_image_prompt ?? ""].filter(Boolean)
-              : shot.image_prompt
+            : shot.image_prompt
                 ? [shot.image_prompt]
                 : []
 
@@ -188,33 +188,53 @@ export async function loadAdProjectDetail(input: {
                 (p): p is string => Boolean(p),
               )
 
-        const [startUrl, endUrl, videoUrl, frameUrls] = await Promise.all([
-          signAdPath(shot.start_frame_path),
-          signAdPath(shot.end_frame_path),
-          signAdPath(shot.video_path),
-          Promise.all(normalizedFramePaths.map((p) => signAdPath(p))),
-        ])
+        const [startUrl, endUrl, videoUrl, voiceoverUrl, frameUrls] =
+          await Promise.all([
+            signAdPath(shot.start_frame_path),
+            signAdPath(shot.end_frame_path),
+            signAdPath(shot.video_path),
+            signAdPath(shot.voiceover_path),
+            Promise.all(normalizedFramePaths.map((p) => signAdPath(p))),
+          ])
 
-          return {
-            ...shot,
-            include_product_photo: shot.include_product_photo ?? true,
-            image_prompts: normalizedPrompts,
-            generated_frame_paths: normalizedFramePaths,
-            audio_volume: Number(shot.audio_volume ?? 1),
-            transition_style: (
-              AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]
-            ).includes(String(shot.transition_style || ""))
-              ? (shot.transition_style as AdTransitionStyle)
-              : "fade",
-            transition_duration_sec: Number.isFinite(
-              Number(shot.transition_duration_sec),
-            )
-              ? Number(shot.transition_duration_sec)
-              : 0.35,
-            start_frame_url: startUrl,
+        const voiceoverStatus = AD_SHOT_VOICEOVER_STATUSES.includes(
+          shot.voiceover_status as AdShotVoiceoverStatus,
+        )
+          ? (shot.voiceover_status as AdShotVoiceoverStatus)
+          : "pending"
+        const voiceoverDuration = Number(shot.voiceover_duration_sec)
+
+        return {
+          ...shot,
+          include_product_photo: shot.include_product_photo ?? true,
+          image_prompts: normalizedPrompts,
+          generated_frame_paths: normalizedFramePaths,
+          audio_volume: Number(shot.audio_volume ?? 1),
+          voiceover_text:
+            typeof shot.voiceover_text === "string" ? shot.voiceover_text : "",
+          voiceover_path: shot.voiceover_path ?? null,
+          voiceover_status: voiceoverStatus,
+          voiceover_error: shot.voiceover_error ?? null,
+          voiceover_duration_sec:
+            shot.voiceover_duration_sec != null &&
+            Number.isFinite(voiceoverDuration)
+              ? voiceoverDuration
+              : null,
+          transition_style: (
+            AD_JSON2VIDEO_TRANSITION_STYLES as readonly string[]
+          ).includes(String(shot.transition_style || ""))
+            ? (shot.transition_style as AdTransitionStyle)
+            : "fade",
+          transition_duration_sec: Number.isFinite(
+            Number(shot.transition_duration_sec),
+          )
+            ? Number(shot.transition_duration_sec)
+            : 0.35,
+          start_frame_url: startUrl,
           end_frame_url: endUrl,
           generated_frame_urls: frameUrls.filter((u): u is string => Boolean(u)),
           video_url: videoUrl,
+          voiceover_url: voiceoverUrl,
         }
       }),
     ),

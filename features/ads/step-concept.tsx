@@ -149,6 +149,7 @@ export function StepConcept({
       return {
         ...initialConcept,
         creativeAngle: initialConcept.creativeAngle ?? "",
+        fullVoiceover: initialConcept.fullVoiceover ?? "",
         closingSlogan: initialConcept.closingSlogan ?? "",
         structureSummary: "",
         decors,
@@ -159,16 +160,18 @@ export function StepConcept({
             ...scene,
             decorId: isBranding ? null : (scene.decorId ?? fallbackDecorId),
             characterIds: isBranding ? [] : (scene.characterIds ?? []),
-            shots: scene.shots.map((shot) => ({
-              ...shot,
-              spokenLine: shot.spokenLine ?? "",
-              includeProductPhoto:
+            shots: scene.shots.map((shot) => {
+              const showProduct =
                 isBranding || !hasProductPhotos
                   ? false
-                  : shot.includeProductPhoto,
-              refAssetIds:
-                isBranding || !hasProductPhotos ? [] : shot.refAssetIds,
-            })),
+                  : shot.includeProductPhoto
+              return {
+                ...shot,
+                spokenLine: shot.spokenLine ?? "",
+                includeProductPhoto: showProduct,
+                refAssetIds: showProduct ? shot.refAssetIds : [],
+              }
+            }),
           }
         }),
       }
@@ -177,6 +180,7 @@ export function StepConcept({
     return {
       title: "New Ad Concept",
       creativeAngle: "",
+      fullVoiceover: "",
       closingSlogan: "",
       overview: "",
       structureSummary: "",
@@ -390,8 +394,12 @@ export function StepConcept({
               shots: scene.shots.map((sh) => {
                 if (sh.id !== shotId) return sh
                 const next = { ...sh, ...patch }
-                if (
-                  patch.omniMode === "reference" &&
+                if (patch.includeProductPhoto === false) {
+                  next.refAssetIds = []
+                } else if (
+                  (patch.includeProductPhoto === true ||
+                    patch.omniMode === "reference") &&
+                  next.includeProductPhoto &&
                   next.refAssetIds.length === 0 &&
                   defaultRefIds.length > 0
                 ) {
@@ -529,9 +537,9 @@ export function StepConcept({
         <Textarea
           id="concept-overview"
           aria-label="Ad narrative story arc"
-          rows={3}
-          className="min-h-0 resize-none border-0 bg-muted/45 text-xs leading-relaxed shadow-none focus-visible:bg-card focus-visible:ring-1"
-          placeholder="Full narrative story arc: opening hook, escalation, product entry, payoff, and closing beat..."
+          rows={4}
+          className="min-h-0 resize-y border-0 bg-muted/45 text-xs leading-relaxed shadow-none focus-visible:bg-card focus-visible:ring-1"
+          placeholder="Acțiunea cap-coadă: unde începe, ce se întâmplă în fiecare locație, cum intră produsul și cum se încheie..."
           value={concept.overview}
           onChange={(e) =>
             setConcept((prev) => ({

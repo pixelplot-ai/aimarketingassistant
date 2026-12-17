@@ -8,6 +8,7 @@ import {
   FilmIcon,
   Loader2Icon,
   MapPinIcon,
+  MicIcon,
   RefreshCwIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
@@ -43,8 +44,11 @@ interface StepFramesProps {
   logoUrl: string | null
   logoPosition: AdLogoPosition
   hasPresenter: boolean
+  selectedVoiceName?: string
+  hasSelectedVoice: boolean
   generatingFrames: boolean
   regeneratingShotId: string | null
+  regeneratingVoiceShotId: string | null
   regeneratingDecorId: string | null
   regeneratingCharacterId: string | null
   startingVideos: boolean
@@ -61,6 +65,10 @@ interface StepFramesProps {
   onRegenerateShotFrame: (
     shotId: string,
     imagePrompts: string[],
+  ) => Promise<void>
+  onRegenerateShotVoiceover: (
+    shotId: string,
+    voiceoverText?: string,
   ) => Promise<void>
   onAnimateAllVideos: () => Promise<void>
 }
@@ -79,8 +87,11 @@ export function StepFrames({
   logoUrl,
   logoPosition,
   hasPresenter,
+  selectedVoiceName,
+  hasSelectedVoice,
   generatingFrames,
   regeneratingShotId,
+  regeneratingVoiceShotId,
   regeneratingDecorId,
   regeneratingCharacterId,
   startingVideos,
@@ -88,9 +99,11 @@ export function StepFrames({
   onRegenerateDecor,
   onRegenerateCharacter,
   onRegenerateShotFrame,
+  onRegenerateShotVoiceover,
   onAnimateAllVideos,
 }: StepFramesProps) {
   const [promptEdits, setPromptEdits] = useState<Record<string, string[]>>({})
+  const [voEdits, setVoEdits] = useState<Record<string, string>>({})
   const [decorPromptEdits, setDecorPromptEdits] = useState<
     Record<string, string>
   >({})
@@ -126,13 +139,7 @@ export function StepFrames({
   const allFramesReady =
     allShots.length > 0 &&
     allShots.every((shot) => {
-      if (shot.omni_mode === "first_last") {
-        return Boolean(shot.start_frame_url && shot.end_frame_url)
-      }
-      if (
-        shot.omni_mode === "first_frame" ||
-        shot.omni_mode === "first_frame_with_refs"
-      ) {
+      if (shot.omni_mode === "first_frame") {
         return Boolean(shot.start_frame_url)
       }
       return shot.image_status === "ready" || Boolean(shot.start_frame_url)
@@ -567,10 +574,12 @@ export function StepFrames({
           const initialPrompts =
             Array.isArray(shot.image_prompts) && shot.image_prompts.length > 0
               ? shot.image_prompts
-              : shot.omni_mode === "first_last"
-                ? [shot.image_prompt, shot.end_image_prompt ?? ""]
-                : [shot.image_prompt]
+              : shot.image_prompt?.trim()
+                ? [shot.image_prompt]
+                : []
           const edits = promptEdits[shot.id] ?? initialPrompts
+          const usesDirectRefs =
+            shot.omni_mode === "reference" && edits.length === 0
           const frameUrls =
             Array.isArray(shot.generated_frame_urls) &&
             shot.generated_frame_urls.length > 0
@@ -615,55 +624,76 @@ export function StepFrames({
                   edits.length >= 2 ? "grid-cols-2" : "grid-cols-1",
                 )}
               >
-                {edits.map((_, idx) => {
-                  const url = frameUrls[idx] ?? null
-                  const label =
-                    shot.omni_mode === "first_last"
-                      ? idx === 0
-                        ? "Start"
-                        : "End"
-                      : shot.omni_mode === "reference"
-                        ? `Ref ${idx + 1}`
-                        : null
-                  return (
-                    <div
-                      key={`${shot.id}-frame-${idx}`}
-                      className={cn(
-                        "relative flex items-center justify-center overflow-hidden rounded-lg bg-[var(--studio-stage)]",
-                        frameBoxClass,
-                      )}
-                    >
-                      {url ? (
-                        <>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={url}
-                            alt={`Shot ${shot.order_index + 1}`}
-                            className="h-full w-full object-contain"
-                          />
-                          {shot.omni_mode !== "reference" &&
-                          scene.role !== "branding" ? (
-                            <ExactLogoOverlay
-                              src={logoUrl}
-                              position={logoPosition}
+                {usesDirectRefs ? (
+                  <div
+                    className={cn(
+                      "relative flex items-center justify-center overflow-hidden rounded-lg bg-[var(--studio-stage)]",
+                      frameBoxClass,
+                    )}
+                  >
+                    {sceneDecor?.imageUrl ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={sceneDecor.imageUrl}
+                          alt={sceneDecor.name}
+                          className="h-full w-full object-contain"
+                        />
+                      </>
+                    ) : (
+                      <span className="px-3 text-center text-[11px] text-white/60">
+                        Uses Scene Decor + Product / Character Refs
+                      </span>
+                    )}
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+                      Direct Refs (Decor + Assets)
+                    </span>
+                  </div>
+                ) : (
+                  edits.map((_, idx) => {
+                    const url = frameUrls[idx] ?? null
+                    const label =
+                      shot.omni_mode === "reference" ? "Detail Ref" : null
+                    return (
+                      <div
+                        key={`${shot.id}-frame-${idx}`}
+                        className={cn(
+                          "relative flex items-center justify-center overflow-hidden rounded-lg bg-[var(--studio-stage)]",
+                          frameBoxClass,
+                        )}
+                      >
+                        {url ? (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={url}
+                              alt={`Shot ${shot.order_index + 1}`}
+                              className="h-full w-full object-contain"
                             />
-                          ) : null}
-                        </>
-                      ) : busy ? (
-                        <Loader2Icon className="size-5 animate-spin text-white/70" />
-                      ) : (
-                        <span className="text-[11px] text-white/45">
-                          Pending
-                        </span>
-                      )}
-                      {label ? (
-                        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
-                          {label}
-                        </span>
-                      ) : null}
-                    </div>
-                  )
-                })}
+                            {shot.omni_mode !== "reference" &&
+                            scene.role !== "branding" ? (
+                              <ExactLogoOverlay
+                                src={logoUrl}
+                                position={logoPosition}
+                              />
+                            ) : null}
+                          </>
+                        ) : busy ? (
+                          <Loader2Icon className="size-5 animate-spin text-white/70" />
+                        ) : (
+                          <span className="text-[11px] text-white/45">
+                            Pending
+                          </span>
+                        )}
+                        {label ? (
+                          <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+                            {label}
+                          </span>
+                        ) : null}
+                      </div>
+                    )
+                  })
+                )}
               </div>
 
               {/* Subtle anchor tags + collapsible prompt toggle */}
@@ -715,6 +745,65 @@ export function StepFrames({
                 </div>
               </div>
 
+              {/* Voiceover strip (ElevenLabs MP3 + auto duration sync) */}
+              {shot.voiceover_text?.trim() || shot.voiceover_url ? (
+                <div className="flex flex-col gap-1.5 rounded-lg bg-muted/45 p-2 ring-1 ring-border/40">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-foreground">
+                      <MicIcon className="size-3 text-primary" />
+                      {selectedVoiceName || "ElevenLabs VO"}
+                      {shot.voiceover_duration_sec != null ? (
+                        <span className="rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[10px] font-medium text-emerald-700">
+                          {Number(shot.voiceover_duration_sec).toFixed(1)}s →{" "}
+                          {shot.duration_sec}s
+                        </span>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        !hasSelectedVoice ||
+                        regeneratingVoiceShotId === shot.id ||
+                        generatingFrames
+                      }
+                      onClick={() =>
+                        void onRegenerateShotVoiceover(
+                          shot.id,
+                          voEdits[shot.id],
+                        )
+                      }
+                      title="Generate / regenerate ElevenLabs voiceover for this shot"
+                      className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-primary hover:text-primary-foreground disabled:opacity-45"
+                    >
+                      {regeneratingVoiceShotId === shot.id ||
+                      shot.voiceover_status === "generating" ? (
+                        <Loader2Icon className="size-2.5 animate-spin" />
+                      ) : (
+                        <RefreshCwIcon className="size-2.5" />
+                      )}
+                      VO
+                    </button>
+                  </div>
+                  {shot.voiceover_url ? (
+                    <audio
+                      controls
+                      preload="none"
+                      src={shot.voiceover_url}
+                      className="h-7 w-full"
+                    />
+                  ) : (
+                    <p className="line-clamp-2 text-[10px] text-muted-foreground">
+                      {shot.voiceover_text}
+                    </p>
+                  )}
+                  {shot.voiceover_error ? (
+                    <p className="text-[10px] text-destructive">
+                      {shot.voiceover_error}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               {shot.image_error ? (
                 <Alert variant="destructive">
                   <AlertDescription className="text-[11px]">
@@ -725,19 +814,31 @@ export function StepFrames({
 
               {isOpen ? (
                 <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
+                  <div className="flex flex-col gap-1">
+                    <Label className="text-[10px] text-muted-foreground">
+                      Voiceover Text (ElevenLabs + [audio tags])
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      className="text-xs"
+                      value={voEdits[shot.id] ?? shot.voiceover_text ?? ""}
+                      onChange={(e) =>
+                        setVoEdits((prev) => ({
+                          ...prev,
+                          [shot.id]: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
                   {edits.map((promptText, idx) => (
                     <div
                       key={`${shot.id}-edit-${idx}`}
                       className="flex flex-col gap-1"
                     >
                       <Label className="text-[10px] text-muted-foreground">
-                        {shot.omni_mode === "first_last"
-                          ? idx === 0
-                            ? "Start Prompt"
-                            : "End Prompt"
-                          : shot.omni_mode === "reference"
-                            ? `Ref ${idx + 1} Prompt`
-                            : "Image Prompt"}
+                        {shot.omni_mode === "reference"
+                          ? `Ref ${idx + 1} Prompt`
+                          : "Image Prompt"}
                       </Label>
                       <Textarea
                         rows={3}

@@ -12,6 +12,7 @@ import {
 } from "@/lib/ads/schemas"
 import type { AdAssetRow, AdSceneRow, AdShotRow } from "@/lib/ads/types"
 import { requireAdminUser } from "@/lib/organizer/auth"
+import { generateShotVoiceovers } from "@/services/ads/elevenlabs"
 import {
   generateBrandingEndCardFrame,
   generateCharacterPlate,
@@ -437,9 +438,32 @@ export async function POST(request: Request, context: RouteContext) {
         targetShots.map((s) => s.id),
       )
 
-    // PHASE 2: Generate all target shot frames in parallel, anchored to each scene's generated decor & character plates
-    await Promise.all(
-      targetShots.map(async (shot) => {
+    // PHASE 2: Generate target shot frames AND pending ElevenLabs voiceovers in parallel
+    const voiceoverTargetIds = new Set(
+      targetShots
+        .filter((shot) => {
+          const hasText = (shot.voiceover_text || "").trim().length > 0
+          if (!hasText) return shot.voiceover_status !== "ready"
+          return shot.voiceover_status !== "ready" || !shot.voiceover_path
+        })
+        .map((shot) => shot.id),
+    )
+
+    const voiceoverPromise =
+      settings.voiceId && voiceoverTargetIds.size > 0
+        ? generateShotVoiceovers({
+            allShotsOrdered: allShots,
+            targetShotIds: voiceoverTargetIds,
+            voiceId: settings.voiceId,
+            language: settings.language,
+            userId: auth.user.id,
+            projectId,
+          })
+        : Promise.resolve()
+
+    await Promise.all([
+      voiceoverPromise,
+      ...targetShots.map(async (shot) => {
         const nextVersion = (shot.version ?? 1) + (shot.start_frame_path ? 1 : 0)
         const scene = sceneById.get(shot.scene_id)
         const sceneDecor = scene?.decor_id
@@ -478,15 +502,13 @@ export async function POST(request: Request, context: RouteContext) {
               )
             : []
           const promptsToGenerate =
-            rawPrompts.length > 0
-              ? rawPrompts
-              : shot.omni_mode === "first_last"
-                ? [
-                    shot.image_prompt,
-                    shot.end_image_prompt?.trim() ||
-                      `${shot.image_prompt} Resolved final camera framing after motion.`,
-                  ]
-                : [shot.image_prompt]
+            shot.omni_mode === "reference"
+              ? rawPrompts.slice(0, 1)
+              : rawPrompts.length > 0
+                ? [rawPrompts[0]]
+                : shot.image_prompt?.trim()
+                  ? [shot.image_prompt.trim()]
+                  : []
 
           let generatedPaths: string[] = []
 
@@ -502,52 +524,7 @@ export async function POST(request: Request, context: RouteContext) {
               version: nextVersion,
             })
             generatedPaths = [brandingRes.storagePath]
-          } else if (
-            shot.omni_mode === "first_last" &&
-            promptsToGenerate.length >= 2
-          ) {
-            // Generate Start Frame first, then End Frame anchored to BOTH the scene decor plate AND the Start Frame
-            const startRes = await generateStoryboardFrame({
-              shotId: shot.id,
-              frameRole: "start",
-              frameIndex: 0,
-              shotPrompt: promptsToGenerate[0],
-              cameraMovement: shot.camera_movement,
-              visualBible,
-              brandBrief,
-              aspectRatio: settings.aspectRatio,
-              decorPlatePath: sceneDecor?.imagePath ?? null,
-              decorName: sceneDecor?.name,
-              productAssetPaths: productPaths,
-              characterAssetPaths: characterPaths,
-              characterNames,
-              userId: auth.user.id,
-              projectId,
-              version: nextVersion,
-            })
-
-            const endRes = await generateStoryboardFrame({
-              shotId: shot.id,
-              frameRole: "end",
-              frameIndex: 1,
-              shotPrompt: promptsToGenerate[1],
-              cameraMovement: shot.camera_movement,
-              visualBible,
-              brandBrief,
-              aspectRatio: settings.aspectRatio,
-              decorPlatePath: sceneDecor?.imagePath ?? null,
-              decorName: sceneDecor?.name,
-              startFrameRefPath: startRes.storagePath,
-              productAssetPaths: productPaths,
-              characterAssetPaths: characterPaths,
-              characterNames,
-              userId: auth.user.id,
-              projectId,
-              version: nextVersion,
-            })
-
-            generatedPaths = [startRes.storagePath, endRes.storagePath]
-          } else {
+          } else if (promptsToGenerate.length > 0) {
             const generated = await Promise.all(
               promptsToGenerate.map((promptText, idx) =>
                 generateStoryboardFrame({
@@ -556,7 +533,6 @@ export async function POST(request: Request, context: RouteContext) {
                     shot.omni_mode === "reference" ? "reference" : "start",
                   frameIndex: idx,
                   shotPrompt: promptText,
-                  cameraMovement: shot.camera_movement,
                   visualBible,
                   brandBrief,
                   aspectRatio: settings.aspectRatio,
@@ -575,10 +551,7 @@ export async function POST(request: Request, context: RouteContext) {
           }
 
           const startFramePath = generatedPaths[0] ?? null
-          const endFramePath =
-            shot.omni_mode === "first_last"
-              ? (generatedPaths[1] ?? null)
-              : null
+          const endFramePath = null
 
           await admin
             .from("ad_shots")
@@ -603,7 +576,7 @@ export async function POST(request: Request, context: RouteContext) {
             .eq("id", shot.id)
         }
       }),
-    )
+    ])
 
     const detail = await loadAdProjectDetail({
       projectId,

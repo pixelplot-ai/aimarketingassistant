@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 
 import {
-  AD_SHOT_FIRST_LAST_MAX_SEC,
   AD_SHOT_MAX_SEC,
   AD_SHOT_MIN_SEC,
 } from "@/lib/ads/constants"
@@ -44,9 +43,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Shot not found" }, { status: 404 })
     }
 
-    const nextMode = parsed.data.omniMode ?? currentShot.omni_mode
-    const maxDuration =
-      nextMode === "first_last" ? AD_SHOT_FIRST_LAST_MAX_SEC : AD_SHOT_MAX_SEC
+    const maxDuration = AD_SHOT_MAX_SEC
     const nextDuration = parsed.data.durationSec ?? currentShot.duration_sec
     if (nextDuration < AD_SHOT_MIN_SEC || nextDuration > maxDuration) {
       return NextResponse.json(
@@ -84,15 +81,26 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (cleaned[0] !== undefined) {
         updates.image_prompt = cleaned[0]
       }
-      if ((parsed.data.omniMode ?? currentShot.omni_mode) === "first_last") {
-        updates.end_image_prompt = cleaned[1] ?? null
-      }
+      updates.end_image_prompt = null
     }
     if (parsed.data.videoPrompt !== undefined) {
       updates.video_prompt = parsed.data.videoPrompt
     }
     if (parsed.data.audioDirection !== undefined) {
       updates.audio_direction = parsed.data.audioDirection
+    }
+    if (parsed.data.voiceoverText !== undefined) {
+      const nextVo = parsed.data.voiceoverText.trim()
+      updates.voiceover_text = nextVo
+      if (!nextVo) {
+        updates.voiceover_path = null
+        updates.voiceover_status = "ready"
+        updates.voiceover_error = null
+        updates.voiceover_duration_sec = null
+      } else {
+        updates.voiceover_status = "pending"
+        updates.voiceover_error = null
+      }
     }
     if (parsed.data.overlayText !== undefined) {
       updates.overlay_text = parsed.data.overlayText

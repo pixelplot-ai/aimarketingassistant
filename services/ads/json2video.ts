@@ -138,12 +138,21 @@ export async function buildJson2VideoManifest(input: {
 
   const scenes: Array<Record<string, unknown>> = []
 
+  const voiceVolume = Number.isFinite(Number(input.settings.voiceVolume))
+    ? Math.min(1, Math.max(0, Number(input.settings.voiceVolume) / 100))
+    : 1
+
   for (let idx = 0; idx < input.shots.length; idx++) {
     const shot = input.shots[idx]
     if (!shot.video_path) {
       throw new Error(`Shot ${shot.id} does not have a generated video yet.`)
     }
-    const videoUrl = await signAdPath(shot.video_path, 60 * 60 * 6)
+    const [videoUrl, voiceoverUrl] = await Promise.all([
+      signAdPath(shot.video_path, 60 * 60 * 6),
+      shot.voiceover_path
+        ? signAdPath(shot.voiceover_path, 60 * 60 * 6)
+        : Promise.resolve(null),
+    ])
     if (!videoUrl) {
       throw new Error(`Could not sign video URL for shot ${shot.id}.`)
     }
@@ -159,6 +168,15 @@ export async function buildJson2VideoManifest(input: {
           : 1,
       },
     ]
+
+    if (voiceoverUrl) {
+      elements.push({
+        type: "audio",
+        src: voiceoverUrl,
+        start: 0.2,
+        volume: voiceVolume,
+      })
+    }
 
     if (logoUrl && logoPos && !isBrandingShot) {
       elements.push({

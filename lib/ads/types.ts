@@ -6,6 +6,7 @@ import type {
   AdScenePacing,
   AdSceneRole,
   AdShotImageStatus,
+  AdShotVoiceoverStatus,
   AdSoundtrackStatus,
   AdShotVideoStatus,
   AdTransitionStyle,
@@ -103,6 +104,11 @@ export interface AdShotRow {
   image_prompts: string[]
   video_prompt: string
   audio_direction: string
+  voiceover_text: string
+  voiceover_path: string | null
+  voiceover_status: AdShotVoiceoverStatus
+  voiceover_error: string | null
+  voiceover_duration_sec: number | null
   overlay_text: string
   audio_volume: number
   transition_style: AdTransitionStyle
@@ -128,6 +134,7 @@ export interface AdShotWithUrls extends AdShotRow {
   end_frame_url: string | null
   generated_frame_urls: string[]
   video_url: string | null
+  voiceover_url: string | null
 }
 
 export interface AdRenderJobRow {

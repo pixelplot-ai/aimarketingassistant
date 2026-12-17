@@ -12,6 +12,7 @@ import {
   type AdOmniMode,
   type AdTransitionStyle,
 } from "@/lib/ads/constants"
+import { ELEVENLABS_V3_AUDIO_TAG_LAW, hasElevenLabsAudioTag } from "@/lib/ads/elevenlabs"
 import {
   adCharacterPlateSchema,
   adDecorPlateSchema,
@@ -45,6 +46,15 @@ const GEMINI_STORY_SHOTS_MODEL = "gemini-3.1-pro-preview"
 const GEMINI_BRANDING_MODEL = "gemini-3.8-flash"
 
 type VisionPart = { inlineData: { mimeType: string; data: string } }
+
+function stripHexCodes(text: string): string {
+  return text
+    .replace(/\s*\(\s*#[0-9a-fA-F]{3,8}\s*\)/g, "")
+    .replace(/\s+#[0-9a-fA-F]{3,8}\b/g, "")
+    .replace(/#[0-9a-fA-F]{3,8}\b/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+}
 
 function parseGeminiJson(rawText: string): unknown {
   let cleaned = rawText
@@ -271,10 +281,10 @@ async function generateProductionPlates(input: {
     "",
     "DECOR PLATE LAW (110 to 150 words per decorPrompt — empty location only, NO people, NO action, NO logos, NO text, NO product):",
     `- Style set-dressing aesthetic: ${setRules}`,
-    `- Expand each decor into 5 concrete physical layers: (1) architecture & 3-plane spatial depth (foreground/midground/background), (2) 4 to 6 authentic physical props belonging strictly to THIS brand's category (${input.brandBrief.category || input.brandBrief.productName}), (3) tactile materials and lived-in imperfections (zero CGI sheen), (4) exact primary light source, angle, shadows, and color temperature, and (5) 60-30-10 color balance weaving ${input.brandBrief.primaryColor} and ${input.brandBrief.accentColor} naturally into accents or light spill.`,
+    `- Expand each decor into 5 concrete physical layers: (1) architecture & 3-plane spatial depth (foreground/midground/background), (2) 4 to 6 authentic physical props belonging strictly to THIS brand's category (${input.brandBrief.category || input.brandBrief.productName}), (3) tactile materials and lived-in imperfections (zero CGI sheen), (4) exact primary light source, angle, shadows, and color temperature, and (5) 60-30-10 color balance translating the brand primary (${input.brandBrief.primaryColor}) and accent (${input.brandBrief.accentColor}) into natural color words ONLY — NEVER write #HEX codes inside any imagePrompt.`,
     "",
     "CHARACTER PORTRAIT LAW (90 to 130 words per characterPrompt — only for listed characters):",
-    `- One original non-celebrity adult: approximate age, facial structure, natural skin texture, hairstyle, calm natural expression, and full wardrobe (garments, cut, fabric weave, colors harmonized with ${input.brandBrief.primaryColor} / ${input.brandBrief.accentColor}) in clean front three-quarter studio portrait lighting. No logos, no text, no split borders.`,
+    `- One original non-celebrity adult: approximate age, facial structure, natural skin texture, hairstyle, calm natural expression, and full wardrobe (garments, cut, fabric weave, natural color words harmonized with primary ${input.brandBrief.primaryColor} / accent ${input.brandBrief.accentColor} — NEVER write #HEX codes inside imagePrompt) in clean front three-quarter studio portrait lighting. No logos, no text, no split borders.`,
     "",
     `SOUND BIBLE DIRECTION: ${audioRules}`,
     "soundBible.musicBedStyle is the brief for ONE instrumental MP3 mixed under the finished ad. Write 2 to 4 English sentences: instruments, tempo feel, and how energy moves from the opening to the final brand card. Instrumental only. No vocals, no lyrics, no sung brand name. It must sit under spoken voice and tactile foley. Do not write \"no music\". voiceProfile, ambientSfxStyle, and pacingGuidance stay in the selected language and describe voice plus physical action sounds only — no instruments in those fields.",
@@ -323,13 +333,15 @@ async function generateProductionPlates(input: {
   }
   const decorMap = new Map<string, string>()
   for (const dp of parsed.decorPrompts) {
-    if (dp.decorId) decorMap.set(dp.decorId, dp.imagePrompt.trim())
-    if (dp.name) decorMap.set(dp.name.trim().toLowerCase(), dp.imagePrompt.trim())
+    const cleanPrompt = stripHexCodes(dp.imagePrompt)
+    if (dp.decorId) decorMap.set(dp.decorId, cleanPrompt)
+    if (dp.name) decorMap.set(dp.name.trim().toLowerCase(), cleanPrompt)
   }
   const charMap = new Map<string, string>()
   for (const cp of parsed.characterPrompts) {
-    if (cp.characterId) charMap.set(cp.characterId, cp.imagePrompt.trim())
-    if (cp.name) charMap.set(cp.name.trim().toLowerCase(), cp.imagePrompt.trim())
+    const cleanPrompt = stripHexCodes(cp.imagePrompt)
+    if (cp.characterId) charMap.set(cp.characterId, cleanPrompt)
+    if (cp.name) charMap.set(cp.name.trim().toLowerCase(), cleanPrompt)
   }
 
   return {
@@ -358,6 +370,8 @@ const STORY_SHOTS_RESPONSE_SCHEMA = {
             items: {
               type: "OBJECT",
               properties: {
+                staticFraming: { type: "STRING" },
+                startState: { type: "STRING" },
                 cameraMovement: { type: "STRING" },
                 imagePrompts: {
                   type: "ARRAY",
@@ -365,6 +379,7 @@ const STORY_SHOTS_RESPONSE_SCHEMA = {
                 },
                 videoPrompt: { type: "STRING" },
                 audioDirection: { type: "STRING" },
+                voiceoverText: { type: "STRING" },
                 overlayText: { type: "STRING" },
                 transitionStyle: {
                   type: "STRING",
@@ -373,10 +388,13 @@ const STORY_SHOTS_RESPONSE_SCHEMA = {
                 transitionDurationSec: { type: "NUMBER" },
               },
               required: [
+                "staticFraming",
+                "startState",
                 "cameraMovement",
                 "imagePrompts",
                 "videoPrompt",
                 "audioDirection",
+                "voiceoverText",
                 "transitionStyle",
                 "transitionDurationSec",
               ],
@@ -396,10 +414,13 @@ const storyShotsOutputSchema = z.object({
       sceneIndex: z.number().int().default(0),
       shots: z.array(
         z.object({
+          staticFraming: z.string().default(""),
+          startState: z.string().default(""),
           cameraMovement: z.string().default(""),
           imagePrompts: z.array(z.string()).default([]),
           videoPrompt: z.string().default(""),
           audioDirection: z.string().default(""),
+          voiceoverText: z.string().default(""),
           overlayText: z.string().optional().default(""),
           transitionStyle: z.string().optional().default("fade"),
           transitionDurationSec: z.number().optional().default(0.35),
@@ -414,19 +435,14 @@ function buildActiveModeGuide(
   languageLabel: string,
 ): string {
   const parts: string[] = []
-  if (modesInUse.has("first_frame") || modesInUse.has("first_frame_with_refs")) {
+  if (modesInUse.has("first_frame")) {
     parts.push(
-      '- omniMode="first_frame": Output EXACTLY 1 imagePrompt (locked Frame 0, composed mid-action with kinetic anticipation). videoPrompt starts directly on Frame 0 and animates forward smoothly.',
-    )
-  }
-  if (modesInUse.has("first_last")) {
-    parts.push(
-      '- omniMode="first_last": Output EXACTLY 2 imagePrompts ([startFrame, endFrame]) on the EXACT SAME surface, decor, and lighting with a physically continuous transition (e.g. shadow -> sunlit hero, or macro -> pull-back). videoPrompt bridges Frame 1 to Frame 2 continuously.',
+      '- omniMode="first_frame": Output EXACTLY 1 imagePrompt (80-120 words) capturing ONLY t=0.0s (staticFraming + startState): sharp, zero motion blur, BEFORE the main action finishes, with physical space in frame for the upcoming movement. Do NOT put camera motion verbs or #HEX codes in imagePrompt. videoPrompt starts seamlessly from that exact Frame 0 and animates forward to completion.',
     )
   }
   if (modesInUse.has("reference")) {
     parts.push(
-      `- omniMode="reference": Output 2 to 3 distinct reference plate prompts anchored in the same decor. videoPrompt refers to elements naturally by role in ${languageLabel} (setting, person, product) — never by picture numbers or tags.`,
+      `- omniMode="reference": The video model ALREADY receives the scene's Master Decor Plate, Character Portrait(s), and Real Product Photo(s) (if includeProductPhoto=true). Output imagePrompts=[] when those plates already cover the shot; output EXACTLY 1 static detail/prop plate prompt ONLY if the shot relies on a distinct key prop or detail not visible in the empty decor or upper-body portrait (e.g. specific gloves, boots, close-up tool/leaf — never 2-3 action stills, never #HEX codes). videoPrompt stages the full shot from t=0s to t=Xs in ${languageLabel} referring naturally to setting, person, and product (never "Picture 1").`,
     )
   }
   return parts.join("\n")
@@ -445,6 +461,7 @@ async function generateStoryShotPrompts(input: {
   hasProductPhotos: boolean
   creativeAngle: string
   overview: string
+  fullVoiceover: string
 }) {
   const decorById = new Map(input.decors.map((d) => [d.id, d]))
   const charById = new Map(input.characters.map((c) => [c.id, c]))
@@ -493,29 +510,24 @@ async function generateStoryShotPrompts(input: {
   })
 
   const prompt = [
-    `You are an elite commercial cinematographer and Gemini Omni 1.2 director writing production-ready shot prompts in ${input.languageLabel}.`,
+    `You are an elite commercial cinematographer and Gemini Omni 1.2 director writing physically coherent, production-ready shot prompts in ${input.languageLabel}.`,
     "",
     compiledDirective,
     "",
-    "SHOT WRITING CRAFT (POSITIVE, CONCRETE, HIGH DETAIL):",
-    `1. STRICT LANGUAGE: Write EVERY field (cameraMovement, imagePrompts, videoPrompt, audioDirection) entirely in ${input.languageLabel}.`,
-    input.visionParts.length > 0
-      ? "2. REAL PRODUCT FIDELITY: Match the exact physical container, surface finish, colors, opening mechanism, and real liquid look seen in the attached product photo(s) (for example, clear/pale citrus sparkling drink for citrus mineral water, never dark amber). When includeProductPhoto=false, stage only hands, glass/ingredients, or environment — no product packaging in frame."
-      : "2. NO PRODUCT PACKAGING: Focus strictly on environment, hands, human action, and atmosphere.",
-    "3. BEAT FIDELITY & RICHNESS (100 to 150 words per imagePrompt — 5 to 8 full sentences): Faithfully execute the EXACT physical action in each shot's beat (hands gripping, opening pull-tab, pouring, sipping, moving). Anchor every shot inside its scene's decorAnchor surface/lighting and characterAnchors identity/wardrobe so nothing contradicts the master plates. Whenever a person appears, state exact body visibility boundary (e.g. 'încadrat de la talie în sus', 'vizibile doar mâinile și antebrațele') and exact hand/finger placement. Describe foreground, midground, and background layers plus tactile micro-textures. Put lens/angle/camera movement strictly in cameraMovement (not repeated inside imagePrompts).",
-    "4. ACCURATE CAMERA FRAMING: Use human body framing terms ('de la talie în sus', 'plan american') ONLY when a person is in that shot. For product/hands/object shots use accurate framing ('plan macro detaliu', 'prim-plan produs', 'plan mediu de masă').",
-    "5. SHOT MODES:",
+    "SHOT WRITING RULES (COMPACT, PHYSICAL, ZERO CONTRADICTIONS):",
+    `1. LANGUAGE, COLORS & FIDELITY: Write every text field in ${input.languageLabel}. Translate brand colors into natural color words ONLY — NEVER print #HEX codes (like #1565C0) inside imagePrompts or videoPrompt. ` +
+      (input.visionParts.length > 0
+        ? "Match the exact physical packaging/format, colors, and contents in the attached product photo(s). When includeProductPhoto=true on a first_frame shot, the physical product MUST visibly appear in Frame 0; when includeProductPhoto=false, show zero product packaging."
+        : "No product packaging — stage only real environment, hands, and human action."),
+    "2. PHYSICAL CONTRACT & MANDATORY GAZE (LOCK BEFORE WRITING MOTION): For every shot, fill staticFraming (lens, angle, shot size ONLY — zero motion verbs; use body framing like 'de la talie în sus' ONLY when a person is visible), then startState (exact t=0.0s posture, hand/object positions, lighting anchored to decorAnchor & characterAnchors — BEFORE the main action finishes), then cameraMovement (STRICTLY the camera trajectory over durationSec). MANDATORY HUMAN GAZE RULE: whenever a person or face is visible in a shot, BOTH imagePrompt (at t=0.0s) AND videoPrompt MUST explicitly state exact gaze direction (where the person is looking at t=0 and where their gaze moves during the action). Both imagePrompts and videoPrompt MUST obey startState with zero contradictions.",
+    "3. DURATION-CALIBRATED ACTION & CAMERA PACING (STRICT): Calibrate both physical action and cameraMovement to each shot's durationSec:\n" +
+      "   - 3s: ONE crisp micro-action + ONE simple/fast camera move (locked, subtle push-in, or short whip-pan). Never cram 2+ actions.\n" +
+      "   - 4s: ONE complete physical action with clear start and landing + ONE clean camera trajectory (dolly, tilt-up, push-in, low track).\n" +
+      "   - 5-6s: AT MOST TWO logically chained beats (e.g. [0-2.5s] action -> [2.5-5.5s] reaction/result — NEVER 3 beats in 6s!) OR ONE sustained wide camera travel (walk-track, orbital arc, pull-back). Never stretch a 1s gesture across 6s.",
+    "4. SHOT MODES:",
     buildActiveModeGuide(modesInUse, input.languageLabel),
-    `6. VIDEO & STRICT NO-MUSIC NATIVE OMNI AUDIO: Write concrete physical motion trajectories and environmental micro-physics in videoPrompt. NEVER mention background music, piano, cello, synth, chords, beat, soundtrack, or musical score in videoPrompt or audioDirection — ONLY realistic diegetic foley caused strictly by on-screen movement/action (pull-tab crack, pour, fizz, glass clink, footsteps, fabric, subtle room tone) plus the shot's exact approved spokenLine (finishing 0.4s before clip end; if spokenLine is empty, write pure diegetic action foley only). Keep story frames free of drawn logos or text.`,
-    `7. JSON2VIDEO SCENE TRANSITIONS (transitionStyle + transitionDurationSec): Choose the exact JSON2Video v2 transition entering EACH shot from the previous shot (the very first shot of the ad MUST use transitionStyle="cut"). Match transitionStyle strictly to the cinematography and pacing from ONLY this exact enum:
-   - "cut": crisp hard cut (fast rhythmic continuity or Shot 1)
-   - "fade" / "dissolve": smooth organic crossfade for cinematic, sensory, or calm lifestyle transitions (0.30-0.45s)
-   - "hblur": horizontal motion-blur blend for kinetic whip-pans or energetic transitions (0.25-0.35s)
-   - "smoothleft" / "smoothright": silky directional glide matching lateral dolly/tracking left or right (0.30-0.40s)
-   - "smoothup" / "smoothdown": silky vertical glide matching tilt-up or tilt-down reveals (0.30-0.40s)
-   - "fadeblack" / "fadewhite": subtle dip-to-black or bright light-flash bloom for dramatic contrast shifts (0.30-0.45s)
-   - "wipeleft" / "wiperight" / "slideleft" / "slideright": crisp graphic motion transitions for energetic ads (0.25-0.35s)
-   Keep transitionDurationSec tight between 0.25 and 0.45 seconds so transitions feel seamless without eating into spoken lines.`,
+    `5. STRICT FOLEY-ONLY VIDEO + SEPARATE ELEVENLABS VOICEOVER: Voiceover is generated separately with ElevenLabs — NEVER put spoken lines, dialogue, lip-sync speech, narration, or background music in videoPrompt or audioDirection. In videoPrompt, describe exact gaze shifts (from startState target to new target), body/hand trajectory, object physics, and environment response across durationSec (characters never talk to camera). In audioDirection, describe ONLY realistic diegetic physical foley and natural ambient room/environment sound (ZERO voice, ZERO speech, ZERO music). In voiceoverText, refine the shot's spokenLine (keep "" if spokenLine is empty) following ElevenLabs rules: ${ELEVENLABS_V3_AUDIO_TAG_LAW} Keep story frames free of logos or text.`,
+    '6. TRANSITIONS (JSON2Video v2): Shot 1 of the ad MUST use transitionStyle="cut". For other shots pick from enum ("cut", "fade", "dissolve", "hblur", "smoothleft", "smoothright", "smoothup", "smoothdown", "fadeblack", "fadewhite", "wipeleft", "wiperight", "slideleft", "slideright") with transitionDurationSec between 0.25 and 0.45s matching camera direction and pacing.',
     "",
     "STORY CONTEXT:",
     JSON.stringify({
@@ -525,7 +537,8 @@ async function generateStoryShotPrompts(input: {
       accentColor: input.brandBrief.accentColor,
       aspectRatio: input.settings.aspectRatio,
       creativeAngle: input.creativeAngle,
-      overview: input.overview,
+      adStory: input.overview,
+      fullVoiceover: input.fullVoiceover,
       soundBible: input.soundBible,
     }),
     "",
@@ -559,6 +572,7 @@ const BRANDING_SHOT_RESPONSE_SCHEMA = {
     imagePrompt: { type: "STRING" },
     videoPrompt: { type: "STRING" },
     audioDirection: { type: "STRING" },
+    voiceoverText: { type: "STRING" },
     transitionStyle: {
       type: "STRING",
       enum: [...AD_JSON2VIDEO_TRANSITION_STYLES],
@@ -570,6 +584,7 @@ const BRANDING_SHOT_RESPONSE_SCHEMA = {
     "imagePrompt",
     "videoPrompt",
     "audioDirection",
+    "voiceoverText",
     "transitionStyle",
     "transitionDurationSec",
   ],
@@ -580,6 +595,7 @@ const brandingShotOutputSchema = z.object({
   imagePrompt: z.string().default(""),
   videoPrompt: z.string().default(""),
   audioDirection: z.string().default(""),
+  voiceoverText: z.string().default(""),
   transitionStyle: z.string().optional().default("fade"),
   transitionDurationSec: z.number().optional().default(0.4),
 })
@@ -616,9 +632,10 @@ async function generateBrandingShotPrompt(input: {
     `2. ${contrastRule}`,
     "3. cameraMovement: Explicitly state strictly LOCKED-OFF static full-bleed framing (no zoom, push-in, dolly, orbit, or pan).",
     `4. imagePrompt (100 to 130 words): One continuous edge-to-edge tactile material field (plaster, linen, stone, glass, or silk fitting the brand), large centered real brand logo copied faithfully with every letter and shape intact, and directly underneath the logo ONE clean centered line of typography reading verbatim "${input.slogan}". No room, no furniture, no people, no hands, no product, no second brand-name text line, no URLs, no UI chrome.`,
-    `5. videoPrompt: Strictly locked camera on this exact lockup. Move ONLY background light — either one wide brand-colored light band gliding smoothly across the field edge-to-edge, or 2-3 soft off-screen light beams sweeping cleanly across the background. Logo and slogan stay completely fixed flat artwork untouched by warping. Embed native Omni audio: voice speaks "${input.spokenLine}" finishing 0.4s before the ${input.durationSec}s clip ends, with quiet subtle room/air foley ONLY — STRICTLY NO background music, NO musical chord, NO piano/synth/jingle/sting!`,
-    `6. audioDirection: Concise no-music audio note preserving "${input.spokenLine}" + subtle quiet room tone only (zero music).`,
-    `7. transitionStyle & transitionDurationSec: Pick a sleek JSON2Video transition entering this branding end-card from the previous shot — prefer "fade" or "fadewhite" (for light field) or "fadeblack" (for dark field) with duration 0.35 to 0.45s.`,
+    `5. videoPrompt: Strictly locked camera on this exact lockup. Move ONLY background light — either one wide brand-colored light band gliding smoothly across the field edge-to-edge, or 2-3 soft off-screen light beams sweeping cleanly across the background. Logo and slogan stay completely fixed flat artwork untouched by warping. STRICTLY NO voice, NO speech, NO narration, and NO background music in the video clip (voiceover is mixed separately with ElevenLabs).`,
+    `6. audioDirection: Concise foley-only note describing subtle quiet ambient room/air tone ONLY — ZERO voice, ZERO speech, ZERO music.`,
+    `7. voiceoverText: Return the exact closing spoken line "${input.spokenLine}" formatted for ElevenLabs v4 with 1 fitting English audio tag at the start (e.g. "[warmly] ..." or "[reassuring] ...") if not already tagged.`,
+    `8. transitionStyle & transitionDurationSec: Pick a sleek JSON2Video transition entering this branding end-card from the previous shot — prefer "fade" or "fadewhite" (for light field) or "fadeblack" (for dark field) with duration 0.35 to 0.45s.`,
     "",
     "Return valid JSON ONLY.",
   ].join("\n")
@@ -654,13 +671,22 @@ async function generateBrandingShotPrompt(input: {
         100,
     ) / 100
 
+  const rawBrandingVo = parsed.voiceoverText.trim() || input.spokenLine.trim()
+  const brandingVoiceover =
+    rawBrandingVo && !hasElevenLabsAudioTag(rawBrandingVo)
+      ? `[warmly] ${rawBrandingVo}`
+      : rawBrandingVo
+
   return {
     cameraMovement:
       parsed.cameraMovement.trim() ||
       "Cameră fixă complet blocată (end-card static, zero zoom sau mișcare).",
     imagePrompt,
     videoPrompt: parsed.videoPrompt.trim(),
-    audioDirection: parsed.audioDirection.trim() || input.spokenLine,
+    audioDirection:
+      parsed.audioDirection.trim() ||
+      "Ambianță naturală discretă, fără voce și fără muzică.",
+    voiceoverText: brandingVoiceover,
     transitionStyle,
     transitionDurationSec,
   }
@@ -669,37 +695,43 @@ async function generateBrandingShotPrompt(input: {
 // =========================================================================
 // MAIN ORCHESTRATOR: Call 1 -> (Call 2 || Call 3 in parallel)
 // =========================================================================
+function mergeStaticFraming(framingRaw: string, bodyRaw: string): string {
+  const framing = stripHexCodes(framingRaw).replace(/[.!?\s]+$/, "")
+  const body = stripHexCodes(bodyRaw)
+  if (!framing) return body
+  const head = body.slice(0, 140)
+  const bodyAlreadyHasFraming =
+    /\b(\d{2,3}\s*mm|obiectiv|macro|cadru\s+(mediu|str[aâ]ns|apropiat|de\s+detaliu|larg|extrem)|plan\s+(mediu|larg|detaliu|american|apropiat)|close-up|medium\s+shot|wide\s+shot)\b/i.test(
+      head,
+    ) || head.toLowerCase().includes(framing.slice(0, 20).toLowerCase())
+  return bodyAlreadyHasFraming ? body : `${framing}. ${body}`
+}
+
 function normalizeShotImagePrompts(input: {
   omniMode: AdOmniMode
+  staticFraming?: string
+  startState?: string
   aiImagePrompts: string[]
   fallbackBeat: string
 }): string[] {
-  const cleaned = input.aiImagePrompts.map((p) => p.trim()).filter(Boolean)
-
-  if (input.omniMode === "first_last") {
-    const start =
-      cleaned[0] || input.fallbackBeat || "Opening commercial keyframe still."
-    const end =
-      cleaned[1] ||
-      `${start} Resolved final composition in identical decor and lighting.`
-    return [start, end]
-  }
+  const cleaned = input.aiImagePrompts
+    .map((p) => stripHexCodes(p))
+    .filter(Boolean)
+  const framing = input.staticFraming?.trim() || ""
+  const startState = stripHexCodes(input.startState?.trim() || "")
 
   if (input.omniMode === "reference") {
-    if (cleaned.length >= 2) return cleaned.slice(0, 3)
-    const first =
-      cleaned[0] ||
-      input.fallbackBeat ||
-      "Clean commercial environment and lighting reference still."
-    const second = `${first} Alternate angle focusing on subject texture and action framing in identical lighting.`
-    return [first, second]
+    // At most 1 optional detail/prop plate; [] means Omni uses Master Decor + Product + Character directly
+    if (cleaned.length === 0) return []
+    return [mergeStaticFraming(framing, cleaned[0])]
   }
 
-  return [
+  const base =
     cleaned[0] ||
-      input.fallbackBeat ||
-      "Photorealistic commercial opening keyframe still.",
-  ]
+    startState ||
+    stripHexCodes(input.fallbackBeat) ||
+    "Photorealistic commercial opening keyframe still."
+  return [mergeStaticFraming(framing, base)]
 }
 
 export async function generateAdDirectorPlan(input: {
@@ -853,7 +885,9 @@ export async function generateAdDirectorPlan(input: {
       : "") ||
     input.concept?.closingSlogan?.trim() ||
     input.settings.ctaText.trim() ||
-    "Gustul care rămâne."
+    (input.settings.language === "ro"
+      ? "Calitate care se vede."
+      : "Built to perform.")
   const brandingSpoken =
     brandingShot?.spokenLine?.trim() ||
     (input.brandBrief.brandName.trim()
@@ -876,6 +910,7 @@ export async function generateAdDirectorPlan(input: {
           hasProductPhotos,
           creativeAngle: input.concept?.creativeAngle || "",
           overview: input.concept?.overview || "",
+          fullVoiceover: input.concept?.fullVoiceover || "",
         })
       : Promise.resolve({ scenes: [] }),
     brandingConceptScene
@@ -930,6 +965,8 @@ export async function generateAdDirectorPlan(input: {
         const omniMode: AdOmniMode = cShot.omniMode
         const imagePrompts = normalizeShotImagePrompts({
           omniMode,
+          staticFraming: aiShot?.staticFraming,
+          startState: aiShot?.startState,
           aiImagePrompts: aiShot?.imagePrompts ?? [],
           fallbackBeat: cShot.beat,
         })
@@ -937,12 +974,12 @@ export async function generateAdDirectorPlan(input: {
         const includeProductPhoto = hasProductPhotos
           ? cShot.includeProductPhoto
           : false
-        const conceptRefs = hasProductPhotos
-          ? (cShot.refAssetIds ?? []).filter((id) => validAssetIdSet.has(id))
-          : []
+        const conceptRefs =
+          hasProductPhotos && includeProductPhoto
+            ? (cShot.refAssetIds ?? []).filter((id) => validAssetIdSet.has(id))
+            : []
         const fallbackRefs =
-          hasProductPhotos &&
-          (omniMode === "reference" || includeProductPhoto)
+          hasProductPhotos && includeProductPhoto
             ? referenceAssets
                 .slice(0, Math.min(3, referenceAssets.length))
                 .map((a) => a.id)
@@ -955,14 +992,15 @@ export async function generateAdDirectorPlan(input: {
         resolvedShotIncludeProduct.push(includeProductPhoto)
         resolvedShotImagePrompts.push(imagePrompts)
 
-        const spokenNote = cShot.spokenLine?.trim()
-        const baseAudio = aiShot?.audioDirection?.trim() || ""
+        const spokenNote = cShot.spokenLine?.trim() || ""
+        const rawVo = spokenNote
+          ? aiShot?.voiceoverText?.trim() || spokenNote
+          : ""
+        const voiceoverText =
+          rawVo && !hasElevenLabsAudioTag(rawVo) ? `[warmly] ${rawVo}` : rawVo
         const audioDirection =
-          spokenNote && !baseAudio.includes(spokenNote)
-            ? baseAudio
-              ? `${baseAudio} | "${spokenNote}"`
-              : spokenNote
-            : baseAudio
+          aiShot?.audioDirection?.trim() ||
+          "Sunet ambiental natural și foley fizic discret din acțiune, fără voce și fără muzică."
 
         const isFirstShotOfAd = resolvedShotImagePrompts.length === 1
         const rawStyle = (aiShot?.transitionStyle || "fade").trim().toLowerCase()
@@ -991,16 +1029,16 @@ export async function generateAdDirectorPlan(input: {
           omniMode,
           cameraMovement:
             aiShot?.cameraMovement ||
-            "35mm cinema lens, purposeful continuous camera movement",
-          imagePrompt: imagePrompts[0],
-          endImagePrompt:
-            omniMode === "first_last" ? (imagePrompts[1] ?? null) : null,
+            "Smooth, purposeful camera movement calibrated to shot duration",
+          imagePrompt: imagePrompts[0] ?? "",
+          endImagePrompt: null,
           imagePrompts,
           videoPrompt:
-            aiShot?.videoPrompt ||
-            cShot.beat ||
+            stripHexCodes(aiShot?.videoPrompt || "") ||
+            stripHexCodes(cShot.beat) ||
             "Animate the scene smoothly in a single continuous shot.",
           audioDirection,
+          voiceoverText,
           overlayText: aiShot?.overlayText || "",
           transitionStyle,
           transitionDurationSec,
@@ -1038,6 +1076,7 @@ export async function generateAdDirectorPlan(input: {
           imagePrompts: [brandingResult.imagePrompt],
           videoPrompt: brandingResult.videoPrompt,
           audioDirection: brandingResult.audioDirection,
+          voiceoverText: brandingResult.voiceoverText,
           overlayText: "",
           transitionStyle: brandingResult.transitionStyle,
           transitionDurationSec: brandingResult.transitionDurationSec,

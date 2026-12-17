@@ -1,6 +1,5 @@
 import {
   AD_OMNI_MAX_REF_IMAGES,
-  AD_SHOT_FIRST_LAST_MAX_SEC,
   AD_SHOT_MAX_SEC,
   AD_SHOT_MIN_SEC,
   type AdAspectRatio,
@@ -56,9 +55,8 @@ export function getAdGeminiWebhookUrl(): string {
   return `${base}/api/webhooks/ads-gemini`
 }
 
-function clampDuration(seconds: number, mode: AdOmniMode): number {
-  const max =
-    mode === "first_last" ? AD_SHOT_FIRST_LAST_MAX_SEC : AD_SHOT_MAX_SEC
+function clampDuration(seconds: number, _mode: AdOmniMode): number {
+  const max = AD_SHOT_MAX_SEC
   const rounded = Math.round(seconds)
   if (!Number.isFinite(rounded)) return 5
   return Math.min(max, Math.max(AD_SHOT_MIN_SEC, rounded))
@@ -104,19 +102,16 @@ function buildAudioBlock(input: {
   durationSec: number
 }): string {
   const lines = [
-    "NATIVE AUDIO DIRECTION (STRICT NO-MUSIC LAW):",
-    "- ABSOLUTELY NO BACKGROUND MUSIC, NO SOUNDTRACK, NO MUSICAL SCORE, NO MELODY, NO BEAT, NO PIANO, NO CELLO, NO SYNTH, NO CHORDS, NO JINGLE OR LOGO STING. Do not generate any musical instruments or harmonic bed — soundtrack is mixed separately across the full assembled ad.",
-    "- Generate ONLY realistic diegetic foley / physical movement sounds strictly caused by on-screen action (e.g. pull-tab crack, pour, fizz, glass clink, footsteps, fabric rustle, subtle room tone) plus the exact spoken voiceover below (if specified).",
-    input.soundBible.voiceProfile
-      ? `- Consistent speaker voice profile across the ad: ${input.soundBible.voiceProfile} (language: ${input.soundBible.spokenLanguage || "ro"}).`
-      : "",
+    "NATIVE AUDIO (STRICT FOLEY-ONLY — ZERO VOICE & ZERO MUSIC):",
+    "- ABSOLUTELY NO VOICE, NO VOICEOVER, NO NARRATOR, NO SPEECH, NO DIALOGUE, NO TALKING, NO VOCALS, NO WHISPERING, NO SINGING, NO HUMMING — voiceover is generated separately with ElevenLabs and mixed later. Characters on screen must NOT speak or move lips as if talking.",
+    "- ABSOLUTELY NO BACKGROUND MUSIC, NO MELODY, NO BEAT, NO INSTRUMENTS, NO SOUNDTRACK, NO JINGLE — music is mixed separately later.",
+    "- Generate ONLY realistic diegetic physical foley strictly caused by on-screen motion plus subtle natural room/environment tone.",
     input.soundBible.ambientSfxStyle
-      ? `- Diegetic action SFX & foley style: ${input.soundBible.ambientSfxStyle}.`
+      ? `- Foley style: ${input.soundBible.ambientSfxStyle}.`
       : "",
     input.audioDirection.trim()
-      ? `- Shot-specific voice & physical action foley: ${input.audioDirection.trim()}`
-      : "- Pure diegetic physical foley from on-screen motion and subtle room tone ONLY. No speech and no music.",
-    `- Timing rule: Keep audio crisp and balanced; any spoken words MUST finish at least 0.4s before the ${input.durationSec}s clip ends so nothing cuts off mid-word during scene transitions.`,
+      ? `- Physical action foley for this ${input.durationSec}s clip: ${input.audioDirection.trim()}`
+      : `- Pure diegetic physical foley and subtle ambient tone ONLY for this ${input.durationSec}s clip.`,
   ]
   return lines.filter(Boolean).join("\n")
 }
@@ -128,6 +123,7 @@ function buildOmniPrompt(input: {
   soundBible: SoundBible
   mode: AdOmniMode
   isBrandingScene?: boolean
+  includeProduct?: boolean
   imageCount: number
   referenceLabels?: string[]
   durationSec: number
@@ -152,43 +148,33 @@ function buildOmniPrompt(input: {
   const baseMotion = [
     input.videoPrompt.trim(),
     input.cameraMovement.trim()
-      ? `Camera & motion direction: ${input.cameraMovement.trim()}`
+      ? `Camera trajectory (${input.durationSec}s): ${input.cameraMovement.trim()}`
       : "",
   ]
     .filter(Boolean)
     .join("\n")
 
   const hasTimecodes = /\[\s*\d+\s*[-–]\s*\d+\s*s\s*\]/i.test(baseMotion)
-  const continuityClause = hasTimecodes
-    ? "Follow the exact timecode beats specified above smoothly."
-    : "Keep this as a single unbroken continuous shot with no unexpected internal scene cuts."
+  const pacingClause = hasTimecodes
+    ? `Follow the exact timecode beats across the full ${input.durationSec}s clip smoothly with natural physical speed.`
+    : `Execute this as one unbroken ${input.durationSec}s shot at natural real-world speed (no rush, no artificial slow-motion drift, no unexpected cuts).`
 
   let imageRoleClause = ""
   if (input.mode === "first_frame") {
-    imageRoleClause =
-      "The attached image is the locked opening frame. Start the video on that exact image and animate forward naturally while preserving the exact product geometry, colors, and label."
-  } else if (input.mode === "first_frame_with_refs") {
-    const extraCount = Math.max(0, input.imageCount - 1)
-    imageRoleClause =
-      extraCount > 0
-        ? `Picture 1 is the locked opening frame — start the video on Picture 1. Pictures 2 to ${input.imageCount} are additional product/subject reference angles, NOT frames: do not start on them or cut to them; use them strictly to preserve the true 3D shape, sides, back, materials, and exact label as the product or camera moves.`
-        : "The attached image is the locked opening frame. Start on this exact frame and animate forward while preserving exact product identity."
-  } else if (input.mode === "first_last") {
-    imageRoleClause =
-      "Picture 1 is the locked opening frame and Picture 2 is the locked ending frame. Animate a smooth, energetic, continuous cinematic transition from Picture 1 to Picture 2 while preserving exact product identity throughout."
-  } else {
-    if (input.imageCount > 0) {
-      const labeledRoles = Array.from({ length: input.imageCount }, (_, idx) => {
-        const desc = input.referenceLabels?.[idx]?.trim()
-        return desc ? `Picture ${idx + 1}: ${desc}` : `Picture ${idx + 1}`
-      }).join("; ")
-      imageRoleClause = `Attached visual references (use as identity, environment, and product references — NOT literal frozen starting frames): ${labeledRoles}. Combine them naturally according to the motion prompt while keeping faces, products, colors, and labels faithful.`
-    }
+    imageRoleClause = input.includeProduct
+      ? "The attached image is the locked Frame 0. Start on that exact image and animate forward continuously while keeping the exact product shape, colors, and label intact."
+      : "The attached image is the locked Frame 0. Start on that exact image and animate forward continuously while preserving the exact environment, lighting, and subject identity."
+  } else if (input.imageCount > 0) {
+    const labeledRoles = Array.from({ length: input.imageCount }, (_, idx) => {
+      const desc = input.referenceLabels?.[idx]?.trim()
+      return desc ? `Picture ${idx + 1}: ${desc}` : `Picture ${idx + 1}`
+    }).join("; ")
+    imageRoleClause = `Visual references (identity, decor, and product ingredients — NOT frozen starting frames): ${labeledRoles}. Compose and film the action from scratch inside this exact setting while keeping faces, wardrobe, environment, and product faithful.`
   }
 
   return [
     baseMotion,
-    continuityClause,
+    pacingClause,
     imageRoleClause,
     "Do not invent extra logos, watermarks, or garbled on-screen text.",
     buildAudioBlock({
@@ -204,6 +190,7 @@ function buildOmniPrompt(input: {
 export async function startAdGeminiOmniTask(request: {
   mode: AdOmniMode
   isBrandingScene?: boolean
+  includeProduct?: boolean
   videoPrompt: string
   cameraMovement: string
   audioDirection: string
@@ -226,23 +213,6 @@ export async function startAdGeminiOmniTask(request: {
       throw new Error("Start frame image is required for first_frame mode.")
     }
     orderedPaths = [request.startFramePath]
-  } else if (request.mode === "first_frame_with_refs") {
-    if (!request.startFramePath) {
-      throw new Error(
-        "Start frame image is required for first_frame_with_refs mode.",
-      )
-    }
-    const extras = request.extraRefPaths
-      .filter((p) => p && p !== request.startFramePath)
-      .slice(0, AD_OMNI_MAX_REF_IMAGES - 1)
-    orderedPaths = [request.startFramePath, ...extras]
-  } else if (request.mode === "first_last") {
-    if (!request.startFramePath || !request.endFramePath) {
-      throw new Error(
-        "Both start frame and end frame are required for first_last mode.",
-      )
-    }
-    orderedPaths = [request.startFramePath, request.endFramePath]
   } else {
     const seen = new Set<string>()
     const pairs: Array<{ path: string; label: string }> = []
@@ -254,13 +224,6 @@ export async function startAdGeminiOmniTask(request: {
         label: request.referenceLabels?.[idx] || `visual reference ${idx + 1}`,
       })
     })
-    if (request.startFramePath && !seen.has(request.startFramePath)) {
-      seen.add(request.startFramePath)
-      pairs.unshift({
-        path: request.startFramePath,
-        label: "generated scene reference plate",
-      })
-    }
     const capped = pairs.slice(0, AD_OMNI_MAX_REF_IMAGES)
     orderedPaths = capped.map((item) => item.path)
     orderedLabels = capped.map((item) => item.label)
@@ -293,21 +256,19 @@ export async function startAdGeminiOmniTask(request: {
       soundBible: request.soundBible,
       mode: request.mode,
       isBrandingScene: request.isBrandingScene,
+      includeProduct: request.includeProduct,
       imageCount: images.length,
       referenceLabels: orderedLabels,
       durationSec,
     }),
   }
 
-  // Omit video_config.task for first_frame_with_refs and first_last so Omni honors natural-language roles
   const explicitTask =
     request.mode === "first_frame"
       ? "image_to_video"
-      : request.mode === "reference" && images.length > 0
+      : images.length > 0
         ? "reference_to_video"
-        : request.mode === "reference"
-          ? "text_to_video"
-          : null
+        : "text_to_video"
 
   const generationConfig: Record<string, unknown> = {}
   if (explicitTask) {

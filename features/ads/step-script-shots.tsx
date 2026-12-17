@@ -2,14 +2,17 @@
 
 import { useState } from "react"
 import {
+  ArrowRightIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClapperboardIcon,
   Loader2Icon,
   MapPinIcon,
+  MicIcon,
   Music2Icon,
+  PlusIcon,
   SaveIcon,
-  SparklesIcon,
+  Trash2Icon,
   UserIcon,
 } from "lucide-react"
 
@@ -35,13 +38,14 @@ interface StepScriptShotsProps {
   characters: AdCharacterPlateWithUrl[]
   savingShotId: string | null
   savingPlateId: string | null
-  generatingFrames: boolean
   onSaveShot: (
     shotId: string,
     patch: {
       cameraMovement: string
       imagePrompts: string[]
       videoPrompt: string
+      audioDirection: string
+      voiceoverText: string
       transitionStyle?: AdTransitionStyle
       transitionDurationSec?: number
     },
@@ -54,7 +58,7 @@ interface StepScriptShotsProps {
   musicBedStyle: string
   savingSoundtrack: boolean
   onSaveSoundtrackBrief: (brief: string) => Promise<void>
-  onGenerateAllFrames: () => Promise<void>
+  onProceedToVoice: () => void
 }
 
 type Selection =
@@ -68,9 +72,6 @@ function getShotImagePromptLabel(
   index: number,
   total: number,
 ): string {
-  if (omniMode === "first_last") {
-    return index === 0 ? "Start Frame Prompt" : "End Frame Prompt"
-  }
   if (omniMode === "reference") {
     return `Reference Image ${index + 1} Prompt`
   }
@@ -81,8 +82,8 @@ function initialPromptsForShot(shot: AdShotWithUrls): string[] {
   if (Array.isArray(shot.image_prompts) && shot.image_prompts.length > 0) {
     return shot.image_prompts
   }
-  if (shot.omni_mode === "first_last") {
-    return [shot.image_prompt, shot.end_image_prompt ?? ""]
+  if (shot.omni_mode === "reference") {
+    return shot.image_prompt?.trim() ? [shot.image_prompt.trim()] : []
   }
   return [shot.image_prompt]
 }
@@ -93,14 +94,13 @@ export function StepScriptShots({
   characters,
   savingShotId,
   savingPlateId,
-  generatingFrames,
   onSaveShot,
   onSaveDecorPrompt,
   onSaveCharacterPrompt,
   musicBedStyle,
   savingSoundtrack,
   onSaveSoundtrackBrief,
-  onGenerateAllFrames,
+  onProceedToVoice,
 }: StepScriptShotsProps) {
   const flatShots = scenes.flatMap((scene, sceneIdx) =>
     scene.shots.map((shot) => ({ scene, sceneIdx, shot })),
@@ -120,6 +120,8 @@ export function StepScriptShots({
         cameraMovement: string
         imagePrompts: string[]
         videoPrompt: string
+        audioDirection: string
+        voiceoverText: string
         transitionStyle: AdTransitionStyle
         transitionDurationSec: number
       }
@@ -140,6 +142,8 @@ export function StepScriptShots({
         cameraMovement: shot.camera_movement,
         imagePrompts: initialPromptsForShot(shot),
         videoPrompt: shot.video_prompt,
+        audioDirection: shot.audio_direction ?? "",
+        voiceoverText: shot.voiceover_text ?? "",
         transitionStyle: shot.transition_style ?? "fade",
         transitionDurationSec: Number(shot.transition_duration_sec ?? 0.35),
       }
@@ -200,20 +204,12 @@ export function StepScriptShots({
         <Button
           type="button"
           size="sm"
-          disabled={generatingFrames || flatShots.length === 0}
-          onClick={() => void onGenerateAllFrames()}
+          disabled={flatShots.length === 0}
+          onClick={onProceedToVoice}
         >
-          {generatingFrames ? (
-            <>
-              <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
-              Generating Board...
-            </>
-          ) : (
-            <>
-              <SparklesIcon className="mr-1.5 size-3.5" />
-              Generate Storyboard
-            </>
-          )}
+          <MicIcon className="mr-1.5 size-3.5" />
+          Select Voice
+          <ArrowRightIcon className="ml-1 size-3.5" />
         </Button>
       </div>
 
@@ -612,6 +608,8 @@ export function StepScriptShots({
                             cameraMovement: draft.cameraMovement,
                             imagePrompts: draft.imagePrompts,
                             videoPrompt: draft.videoPrompt,
+                            audioDirection: draft.audioDirection,
+                            voiceoverText: draft.voiceoverText,
                             transitionStyle: draft.transitionStyle,
                             transitionDurationSec: draft.transitionDurationSec,
                           })
@@ -641,41 +639,117 @@ export function StepScriptShots({
                     />
                   </div>
 
-                  <div
-                    className={cn(
-                      "grid gap-3",
-                      draft.imagePrompts.length === 2
-                        ? "md:grid-cols-2"
-                        : "grid-cols-1",
-                    )}
-                  >
-                    {draft.imagePrompts.map((promptText, idx) => (
-                      <div
-                        key={`${shot.id}-img-${idx}`}
-                        className="flex flex-col gap-1"
-                      >
-                        <Label className="text-[11px] text-muted-foreground">
-                          {getShotImagePromptLabel(
-                            shot.omni_mode,
-                            idx,
-                            draft.imagePrompts.length,
-                          )}
-                        </Label>
-                        <Textarea
-                          rows={6}
-                          className="text-xs leading-relaxed"
-                          value={promptText}
-                          onChange={(e) =>
-                            updateImagePromptAt(shot, idx, e.target.value)
-                          }
-                        />
+                  {shot.omni_mode === "reference" ? (
+                    <div className="flex flex-col gap-2 rounded-lg bg-muted/45 p-2.5 ring-1 ring-border/50">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="font-semibold text-foreground">
+                            Referințe automate către Video:
+                          </span>
+                          {sceneDecor ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-card px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-border/60">
+                              <MapPinIcon className="size-2.5 text-primary" />
+                              Decor: {sceneDecor.name}
+                            </span>
+                          ) : null}
+                          {shot.include_product_photo ? (
+                            <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-border/60">
+                              Poza reală a produsului
+                            </span>
+                          ) : null}
+                          {sceneChars.map((ch) => (
+                            <span
+                              key={ch.id}
+                              className="inline-flex items-center gap-1 rounded bg-card px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-border/60"
+                            >
+                              <UserIcon className="size-2.5 text-primary" />
+                              {ch.name}
+                            </span>
+                          ))}
+                        </div>
+                        {draft.imagePrompts.length === 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-6 px-2 text-[10px]"
+                            onClick={() =>
+                              updateDraft(shot, { imagePrompts: [""] })
+                            }
+                          >
+                            <PlusIcon className="mr-1 size-3" />
+                            Add Detail Ref Prompt
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[10px] text-muted-foreground hover:text-destructive"
+                            onClick={() =>
+                              updateDraft(shot, { imagePrompts: [] })
+                            }
+                          >
+                            <Trash2Icon className="mr-1 size-3" />
+                            Remove Detail Ref
+                          </Button>
+                        )}
                       </div>
-                    ))}
-                  </div>
+                      {draft.imagePrompts.length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground">
+                          Acest shot folosește direct plăcile de mai sus fără să
+                          genereze o imagine extra. Dacă ai un prop/detaliu nou
+                          (ex. mănuși, cizme, unealtă) pe care vrei să-l
+                          controlezi separat, apasă <em>Add Detail Ref Prompt</em>.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {draft.imagePrompts.length > 0 ? (
+                    <div
+                      className={cn(
+                        "grid gap-3",
+                        draft.imagePrompts.length === 2
+                          ? "md:grid-cols-2"
+                          : "grid-cols-1",
+                      )}
+                    >
+                      {draft.imagePrompts.map((promptText, idx) => (
+                        <div
+                          key={`${shot.id}-img-${idx}`}
+                          className="flex flex-col gap-1"
+                        >
+                          <Label className="text-[11px] text-muted-foreground">
+                            {shot.omni_mode === "reference"
+                              ? "Optional Detail / Prop Reference Prompt"
+                              : getShotImagePromptLabel(
+                                  shot.omni_mode,
+                                  idx,
+                                  draft.imagePrompts.length,
+                                )}
+                          </Label>
+                          <Textarea
+                            rows={6}
+                            className="text-xs leading-relaxed"
+                            placeholder={
+                              shot.omni_mode === "reference"
+                                ? "Descrie un prop/detaliu static (fără blur de mișcare) care nu apare în decorul gol sau portret..."
+                                : undefined
+                            }
+                            value={promptText}
+                            onChange={(e) =>
+                              updateImagePromptAt(shot, idx, e.target.value)
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <div className="flex flex-col gap-1">
                     <Label className="text-[11px] text-muted-foreground">
-                      Motion Prompt
+                      Motion Prompt (Foley-Only Video — No Voice)
                     </Label>
                     <Textarea
                       rows={4}
@@ -685,6 +759,36 @@ export function StepScriptShots({
                         updateDraft(shot, { videoPrompt: e.target.value })
                       }
                     />
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        Voiceover (ElevenLabs v4 + [audio tags])
+                      </Label>
+                      <Textarea
+                        rows={2}
+                        className="min-h-0 resize-none text-xs leading-relaxed"
+                        placeholder="[warmly] Spoken line... (leave blank for silent shot)"
+                        value={draft.voiceoverText}
+                        onChange={(e) =>
+                          updateDraft(shot, { voiceoverText: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        Foley / Ambient (Video Clip — Zero Voice)
+                      </Label>
+                      <Textarea
+                        rows={2}
+                        className="min-h-0 resize-none text-xs leading-relaxed"
+                        value={draft.audioDirection}
+                        onChange={(e) =>
+                          updateDraft(shot, { audioDirection: e.target.value })
+                        }
+                      />
+                    </div>
                   </div>
                 </>
               )
