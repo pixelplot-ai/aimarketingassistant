@@ -73,7 +73,16 @@ async function readApiJson<T>(res: Response, fallbackError: string): Promise<T> 
     if (res.status === 401 || res.status === 403) {
       throw new Error("Session expired or unauthorized. Please sign in again.")
     }
-    throw new Error(`${fallbackError} (HTTP ${res.status})`)
+    const trimmed = text.trim()
+    const vercelCode = trimmed.match(/\b(FUNCTION_INVOCATION_[A-Z_]+|MIDDLEWARE_INVOCATION_[A-Z_]+|EDGE_FUNCTION_[A-Z_]+)\b/)?.[1]
+    if (trimmed) {
+      console.error(`[ads] Non-JSON error (${res.status}):`, trimmed.slice(0, 400))
+    }
+    throw new Error(
+      vercelCode
+        ? `${fallbackError} (HTTP ${res.status}: ${vercelCode})`
+        : `${fallbackError} (HTTP ${res.status})`,
+    )
   }
 
   if (data === null) {
