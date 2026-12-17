@@ -7,6 +7,7 @@
 import {
   ELEVENLABS_DIALOGUE_MODEL,
   ELEVENLABS_TARGET_MODEL,
+  normalizeEnergeticVoiceoverText,
   stripElevenLabsAudioTags,
   type ElevenLabsVoice,
 } from "@/lib/ads/elevenlabs"
@@ -152,6 +153,7 @@ export interface DialogueBufferInput {
   voiceId: string
   text: string
   language?: string
+  creativeStyle?: string
   previousText?: string | null
   futureText?: string | null
 }
@@ -164,6 +166,9 @@ export async function generateDialogueBuffer(
   const languageCode = normalizeLanguageCode(input.language ?? "ro")
   const previousText = input.previousText?.trim() || undefined
   const futureText = input.futureText?.trim() || undefined
+  const stability =
+    input.creativeStyle === "energetic_performance" ? 0.38 : 0.5
+  const text = normalizeEnergeticVoiceoverText(input.text, input.creativeStyle)
 
   await ttsSemaphore.acquire()
   try {
@@ -176,8 +181,8 @@ export async function generateDialogueBuffer(
         },
         body: JSON.stringify({
           model_id: ELEVENLABS_DIALOGUE_MODEL,
-          inputs: [{ text: input.text, voice_id: input.voiceId }],
-          settings: { stability: 0.5, similarity: 0.75 },
+          inputs: [{ text, voice_id: input.voiceId }],
+          settings: { stability, similarity: 0.75 },
           language_code: languageCode,
           previous_text: previousText,
           future_text: futureText,
@@ -277,6 +282,7 @@ export async function generateShotVoiceovers(input: {
   targetShotIds: Set<string>
   voiceId: string
   language: string
+  creativeStyle?: string
   userId: string
   projectId: string
 }): Promise<void> {
@@ -338,6 +344,7 @@ export async function generateShotVoiceovers(input: {
           voiceId: input.voiceId,
           text: rawText,
           language: input.language,
+          creativeStyle: input.creativeStyle,
           previousText: dialogueNeighborText(
             prevShot?.voiceover_text,
             "previous",

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowLeftIcon, CheckIcon, Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
@@ -35,6 +35,7 @@ const STEPS = [
 ] as const
 
 function initialStepForProject(detail: AdProjectDetail): number {
+  if (detail.project.status === "scripting") return 3
   if (detail.project.final_video_url || detail.latestRenderJob) return 8
   const shots = detail.scenes.flatMap((s) => s.shots)
   if (shots.some((s) => s.video_status !== "pending")) return 7
@@ -43,6 +44,43 @@ function initialStepForProject(detail: AdProjectDetail): number {
   if (shots.length > 0) return 4
   if (detail.project.concept) return 3
   return 1
+}
+
+async function readApiJson<T>(res: Response, fallbackError: string): Promise<T> {
+  if (res.redirected && res.url.includes("/login")) {
+    throw new Error("Session expired. Please sign in again.")
+  }
+
+  const contentType = res.headers.get("content-type") ?? ""
+  const text = await res.text()
+  let data: unknown = null
+
+  if (text && (contentType.includes("application/json") || text.trimStart().startsWith("{") || text.trimStart().startsWith("["))) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
+    }
+  }
+
+  if (!res.ok) {
+    if (data && typeof data === "object" && "error" in data && typeof (data as { error?: unknown }).error === "string" && (data as { error: string }).error.trim()) {
+      throw new Error((data as { error: string }).error)
+    }
+    if (res.status === 504) {
+      throw new Error("Server timed out (504). Please try again.")
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("Session expired or unauthorized. Please sign in again.")
+    }
+    throw new Error(`${fallbackError} (HTTP ${res.status})`)
+  }
+
+  if (data === null) {
+    throw new Error(`${fallbackError}: unexpected non-JSON server response.`)
+  }
+
+  return data as T
 }
 
 export function AdWorkspace({ projectId }: { projectId: string }) {
@@ -80,9 +118,10 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
         ? `/api/ads/projects/${projectId}/status`
         : `/api/ads/projects/${projectId}`
       const res = await fetch(endpoint)
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Failed to load campaign")
-      const next = data as AdProjectDetail
+      const next = await readApiJson<AdProjectDetail>(
+        res,
+        "Failed to load campaign",
+      )
       setDetail(next)
       if (pickInitialStep) {
         setStep(initialStepForProject(next))
@@ -96,10 +135,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     async function loadInitial() {
       try {
         const res = await fetch(`/api/ads/projects/${projectId}`)
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "Failed to load campaign")
+        const next = await readApiJson<AdProjectDetail>(
+          res,
+          "Failed to load campaign",
+        )
         if (cancelled) return
-        const next = data as AdProjectDetail
         setDetail(next)
         setStep(initialStepForProject(next))
       } catch (err) {
@@ -118,26 +158,45 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
     }
   }, [projectId])
 
+  const isScripting = detail?.project.status === "scripting"
+  const isGeneratingPlan = generatingPlan || isScripting
+  const prevStatusRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const currentStatus = detail?.project.status ?? null
+    const prevStatus = prevStatusRef.current
+    prevStatusRef.current = currentStatus
+
+    if (prevStatus === "scripting" && currentStatus === "scripted") {
+      toast.success("Script generated.")
+      setStep(4)
+    } else if (prevStatus === "scripting" && currentStatus === "failed") {
+      toast.error(detail?.project.error || "Could not generate script")
+    }
+  }, [detail?.project.status, detail?.project.error])
+
   const hasActiveRemoteJobs = Boolean(
-    detail?.scenes
-      .flatMap((s) => s.shots)
-      .some(
-        (shot) =>
-          shot.video_status === "queued" || shot.video_status === "processing",
-      ) ||
+    isScripting ||
+      detail?.scenes
+        .flatMap((s) => s.shots)
+        .some(
+          (shot) =>
+            shot.video_status === "queued" || shot.video_status === "processing",
+        ) ||
       detail?.latestRenderJob?.status === "queued" ||
       detail?.latestRenderJob?.status === "processing",
   )
 
   useEffect(() => {
     if (!hasActiveRemoteJobs) return
+    const intervalMs = isScripting ? 3000 : 5000
     const timer = setInterval(() => {
       void fetchDetail(true, false).catch(() => {
         // Ignore transient polling failures
       })
-    }, 5000)
+    }, intervalMs)
     return () => clearInterval(timer)
-  }, [hasActiveRemoteJobs, fetchDetail])
+  }, [hasActiveRemoteJobs, isScripting, fetchDetail])
 
   async function patchProject(payload: Record<string, unknown>) {
     setSaving(true)
@@ -147,9 +206,8 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Save failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(res, "Save failed")
+      setDetail(data)
       toast.success("Saved.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed")
@@ -190,9 +248,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ shuffle: Boolean(options?.shuffle) }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Concept generation failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Concept generation failed",
+      )
+      setDetail(data)
       toast.success(
         options?.shuffle
           ? "New creative angle generated."
@@ -219,11 +279,15 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       const res = await fetch(`/api/ads/projects/${projectId}/plan`, {
         method: "POST",
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Script generation failed")
-      setDetail(data as AdProjectDetail)
-      toast.success("Script generated.")
-      setStep(4)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Script generation failed",
+      )
+      setDetail(data)
+      if (data.project.status === "scripted") {
+        toast.success("Script generated.")
+        setStep(4)
+      }
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not generate script",
@@ -264,9 +328,8 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify(patch),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Shot update failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(res, "Shot update failed")
+      setDetail(data)
       toast.success("Shot saved.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Shot update failed")
@@ -314,9 +377,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify(options ?? {}),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Frame generation failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Frame generation failed",
+      )
+      setDetail(data)
       toast.success("Storyboard & voiceovers generated.")
       setStep(6)
     } catch (err) {
@@ -340,9 +405,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({ decorId }),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Decor regeneration failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Decor regeneration failed",
+      )
+      setDetail(data)
       toast.success("Decor regenerated.")
     } catch (err) {
       toast.error(
@@ -370,10 +437,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({ characterId }),
         },
       )
-      const data = await res.json()
-      if (!res.ok)
-        throw new Error(data.error || "Character regeneration failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Character regeneration failed",
+      )
+      setDetail(data)
       toast.success("Character regenerated.")
     } catch (err) {
       toast.error(
@@ -399,9 +467,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({ shotId }),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Frame regeneration failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Frame regeneration failed",
+      )
+      setDetail(data)
       toast.success("Shot regenerated.")
     } catch (err) {
       toast.error(
@@ -429,9 +499,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({ shotId }),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Voiceover generation failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Voiceover generation failed",
+      )
+      setDetail(data)
       toast.success("Voiceover updated & shot duration synced.")
     } catch (err) {
       toast.error(
@@ -453,9 +525,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({}),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Video generation failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Video generation failed",
+      )
+      setDetail(data)
       toast.success("Video clips started.")
       setStep(7)
     } catch (err) {
@@ -488,9 +562,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           body: JSON.stringify({ shotId }),
         },
       )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Clip regeneration failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Clip regeneration failed",
+      )
+      setDetail(data)
       toast.success("Clip queued.")
     } catch (err) {
       toast.error(
@@ -534,9 +610,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           volume: input.volume,
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Soundtrack generation failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Soundtrack generation failed",
+      )
+      setDetail(data)
       toast.success("Soundtrack ready.")
     } catch (err) {
       toast.error(
@@ -567,9 +645,11 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           soundtrackVolume: mix.volume,
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Final render failed")
-      setDetail(data as AdProjectDetail)
+      const data = await readApiJson<AdProjectDetail>(
+        res,
+        "Final render failed",
+      )
+      setDetail(data)
       toast.success("Final render started.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Final render failed")
@@ -735,7 +815,7 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           enableEndCard={detail.project.settings.enableEndCard}
           saving={saving}
           generatingConcept={generatingConcept}
-          generatingPlan={generatingPlan}
+          generatingPlan={isGeneratingPlan}
           hasExistingScenes={hasScenes}
           onSaveConcept={handleSaveConcept}
           onRegenerateConcept={(shuffle) =>

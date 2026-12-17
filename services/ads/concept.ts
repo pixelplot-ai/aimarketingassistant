@@ -13,7 +13,10 @@ import {
   type AdScenePacing,
   type AdSceneRole,
 } from "@/lib/ads/constants"
-import { ELEVENLABS_V3_AUDIO_TAG_LAW } from "@/lib/ads/elevenlabs"
+import {
+  getElevenLabsAudioTagLaw,
+  normalizeEnergeticVoiceoverText,
+} from "@/lib/ads/elevenlabs"
 import {
   adConceptSchema,
   type AdConcept,
@@ -450,7 +453,7 @@ export async function generateAdConcept(input: {
         ? "2. PRODUCT PRESENCE: Set includeProductPhoto=true only on shots where showing the physical product advances the story; set refAssetIndexes=[] when includeProductPhoto=false."
         : "2. NO PRODUCT PHOTOS: Set includeProductPhoto=false and refAssetIndexes=[] on every shot and build the story purely through concrete setting, human action, and outcome without inventing packaging.",
     `3. NARRATIVE-DRIVEN STRUCTURE, DURATION & MODE: Let the creative story and message decide how many scenes and shots are needed (fewer longer shots for calm/sustained stories, more shorter shots when multiple spaces or dynamic beats serve the message) — do NOT force a fixed shot count. Output ONLY story scenes (the 4s branding end-card is appended automatically from closingSlogan; the final story scene lands the payoff/CTA cleanly before it). Only keep two hard bounds: each shot is ${AD_SHOT_MIN_SEC}-${AD_SHOT_CONCEPT_MAX_SEC}s and total story duration lands between ${minStorySec}s and ${maxStorySec}s. Pick each shot's durationSec from the real physical time its action needs: 3s = ONE crisp micro-action; 4s = ONE complete action with clear landing; 5-6s = AT MOST TWO linked beats (action -> reaction/result, never 3 beats in 6s) or ONE wider camera travel. Choose omniMode purposefully: "first_frame" for precise gestures, product/object reveals, macros, or smooth glides from one clear opening frame; "reference" for full-body walking/turning, complex person+product motion, or multi-beat sequences. Allow AT MOST ONE static tabletop product shot.`,
-    `4. ONE CONNECTED COMMERCIAL VOICEOVER (ELEVENLABS v4 + AUDIO TAGS): Write fullVoiceover FIRST as 3 to 5 connected, rhythmic, human sentences weaving 1 to 2 specific verified differentiators from brandBrief.keyBenefits seamlessly into natural speech (not disconnected bullet labels). Then slice that exact voiceover cleanly across the shots' spokenLine fields (~2 spoken words/sec; leave spokenLine="" on 1-2 shots where tactile foley carries the moment). Save the brand name sign-off exclusively for closingSpokenLine. ${ELEVENLABS_V3_AUDIO_TAG_LAW}`,
+    `4. ONE CONNECTED COMMERCIAL VOICEOVER (ELEVENLABS v4 + AUDIO TAGS): Write fullVoiceover FIRST as 3 to 5 connected, rhythmic, human sentences weaving 1 to 2 specific verified differentiators from brandBrief.keyBenefits seamlessly into natural speech (not disconnected bullet labels). Then slice that exact voiceover cleanly across the shots' spokenLine fields (~2 spoken words/sec; leave spokenLine="" on 1-2 shots where tactile foley carries the moment). Save the brand name sign-off exclusively for closingSpokenLine. ${getElevenLabsAudioTagLaw(input.settings.creativeStyle)}`,
     (isSingleRoomNarrative
       ? "5. DECORS & CHARACTERS: Keep the entire ad in ONE single concrete physical decor belonging strictly to this brand's real world (specific surfaces, architecture, lighting, 3-5 domain props) and reuse its decorKey in every scene. "
       : "5. DECORS & CHARACTERS: Define as many concrete physical decors as the story genuinely needs (specific surfaces, architecture, lighting, 3-5 domain props belonging to this brand's real world), reusing the same decorKey whenever consecutive beats share the same space. ") +
@@ -624,7 +627,10 @@ export async function generateAdConcept(input: {
         return {
           id: randomUUID(),
           beat: shot.beat,
-          spokenLine: shot.spokenLine,
+          spokenLine: normalizeEnergeticVoiceoverText(
+            shot.spokenLine,
+            input.settings.creativeStyle,
+          ),
           durationSec: shot.durationSec,
           omniMode,
           includeProductPhoto,

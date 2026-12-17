@@ -456,6 +456,7 @@ export async function POST(request: Request, context: RouteContext) {
             targetShotIds: voiceoverTargetIds,
             voiceId: settings.voiceId,
             language: settings.language,
+            creativeStyle: settings.creativeStyle,
             userId: auth.user.id,
             projectId,
           })

@@ -455,6 +455,9 @@ export async function reconcileAndPersistJson2VideoJob(
   const admin = createAdminClient()
 
   if (remote.status === "succeeded" && remote.movieUrl) {
+    const outputPathCandidate = `${renderJob.user_id}/${renderJob.project_id}/renders/${renderJob.id}.mp4`
+    let finalOutputPath = outputPathCandidate
+
     const mp4Res = await fetch(remote.movieUrl, {
       signal: AbortSignal.timeout(90_000),
     })
@@ -465,21 +468,29 @@ export async function reconcileAndPersistJson2VideoJob(
     }
     const bytes = Buffer.from(await mp4Res.arrayBuffer())
     if (!bytes.length || bytes.length > MAX_RENDERED_MP4_BYTES) {
-      throw new Error(`Invalid rendered MP4 size (${bytes.length} bytes).`)
+      finalOutputPath = remote.movieUrl
+    } else {
+      try {
+        await uploadAdFile({
+          path: outputPathCandidate,
+          bytes,
+          contentType: "video/mp4",
+        })
+      } catch (uploadErr) {
+        const msg = uploadErr instanceof Error ? uploadErr.message : ""
+        if (/maximum allowed size|payload too large|413/i.test(msg)) {
+          finalOutputPath = remote.movieUrl
+        } else {
+          throw uploadErr
+        }
+      }
     }
-
-    const outputPath = `${renderJob.user_id}/${renderJob.project_id}/renders/${renderJob.id}.mp4`
-    await uploadAdFile({
-      path: outputPath,
-      bytes,
-      contentType: "video/mp4",
-    })
 
     const { data: updated, error: jobErr } = await admin
       .from("ad_render_jobs")
       .update({
         status: "succeeded",
-        output_path: outputPath,
+        output_path: finalOutputPath,
         error: null,
       })
       .eq("id", renderJob.id)
@@ -493,7 +504,7 @@ export async function reconcileAndPersistJson2VideoJob(
       .from("ad_projects")
       .update({
         status: "completed",
-        final_video_path: outputPath,
+        final_video_path: finalOutputPath,
         error: null,
       })
       .eq("id", renderJob.project_id)

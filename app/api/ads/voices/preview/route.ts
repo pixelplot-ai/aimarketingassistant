@@ -11,6 +11,7 @@ export const maxDuration = 45
 const previewSchema = z.object({
   voiceId: z.string().trim().min(1).max(120),
   language: z.string().trim().min(2).max(16).optional().default("ro"),
+  creativeStyle: z.string().trim().max(60).optional(),
   text: z.string().trim().max(400).optional(),
 })
 
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       voiceId: parsed.data.voiceId,
       text,
       language: parsed.data.language,
+      creativeStyle: parsed.data.creativeStyle,
     })
 
     return new NextResponse(new Uint8Array(buffer), {

@@ -32,6 +32,7 @@ export type AdResolution = (typeof AD_RESOLUTIONS)[number]
 export const AD_PROJECT_STATUSES = [
   "draft",
   "extracted",
+  "scripting",
   "scripted",
   "storyboarding",
   "animating",

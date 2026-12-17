@@ -71,6 +71,7 @@ export async function signAdPath(
   expiresIn = DEFAULT_SIGNED_URL_SECONDS,
 ): Promise<string | null> {
   if (!path) return null
+  if (/^https?:\/\//i.test(path)) return path
   const admin = createAdminClient()
   const { data, error } = await admin.storage
     .from(AD_STUDIO_BUCKET)

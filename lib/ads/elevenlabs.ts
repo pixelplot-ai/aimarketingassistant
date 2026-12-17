@@ -55,6 +55,28 @@ export const ELEVENLABS_V3_AUDIO_TAG_LAW = [
   "Allowed families: emotions [warmly] [reassuring] [curious] [happy] [excited] [thoughtful] [surprised] [sarcastic] [annoyed] [frustrated]; delivery [softly] [whispers] [slowly]; reactions [chuckles] [sighs] [exhales] [clears throat]. Never use visual, music, or SFX tags like [music], [applause], or [standing].",
 ].join(" ")
 
+export const ELEVENLABS_ENERGETIC_ADDENDUM =
+  "ENERGETIC AD PACING: Favor brisk, lively delivery tags ([briskly], [energetic], [upbeat], [confident]) that match the brand tone. NEVER use ellipses (... or …), [slowly], or [short pause] — keep sentences crisp and forward-moving."
+
+export function getElevenLabsAudioTagLaw(creativeStyle?: string): string {
+  return creativeStyle === "energetic_performance"
+    ? `${ELEVENLABS_V3_AUDIO_TAG_LAW} ${ELEVENLABS_ENERGETIC_ADDENDUM}`
+    : ELEVENLABS_V3_AUDIO_TAG_LAW
+}
+
+/** Remove dragging ellipses on energetic ads so ElevenLabs keeps crisp tempo. */
+export function normalizeEnergeticVoiceoverText(
+  text: string,
+  creativeStyle?: string,
+): string {
+  if (creativeStyle !== "energetic_performance") return text.trim()
+  return text
+    .replace(/\s*(?:\.{2,}|…)\s*/g, ". ")
+    .replace(/\.\s*\./g, ".")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+}
+
 /** Drop [audio tags] so they are not counted as spoken words or sliced mid-tag. */
 export function stripElevenLabsAudioTags(text: string): string {
   return text.replace(/\[[^\]\n]{1,40}\]/g, " ").replace(/\s+/g, " ").trim()

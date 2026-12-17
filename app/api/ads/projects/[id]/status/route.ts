@@ -13,27 +13,46 @@ import { createAdminClient } from "@/services/supabase/admin"
 export const runtime = "nodejs"
 export const maxDuration = 120
 
+const SCRIPTING_STALE_MS = 5.5 * 60_000
+
 type RouteContext = {
   params: Promise<{ id: string }>
 }
 
 export async function GET(_request: Request, context: RouteContext) {
-  const auth = await requireAdminUser()
-  if ("error" in auth) return auth.error
-
   try {
+    const auth = await requireAdminUser()
+    if ("error" in auth) return auth.error
+
     const { id: projectId } = await context.params
     const admin = createAdminClient()
 
     const { data: project } = await admin
       .from("ad_projects")
-      .select("id")
+      .select("id, status, updated_at")
       .eq("id", projectId)
       .eq("user_id", auth.user.id)
       .maybeSingle()
 
     if (!project) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 })
+    }
+
+    if (project.status === "scripting") {
+      const updatedMs = Date.parse(project.updated_at ?? "")
+      if (
+        Number.isFinite(updatedMs) &&
+        Date.now() - updatedMs > SCRIPTING_STALE_MS
+      ) {
+        await admin
+          .from("ad_projects")
+          .update({
+            status: "failed",
+            error: "Script generation timed out. Please try again.",
+          })
+          .eq("id", projectId)
+          .eq("user_id", auth.user.id)
+      }
     }
 
     const [{ data: activeShots }, { data: activeRender }] = await Promise.all([

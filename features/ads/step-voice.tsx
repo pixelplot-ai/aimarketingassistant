@@ -205,6 +205,7 @@ export function StepVoice({
         body: JSON.stringify({
           voiceId: voice.voice_id,
           language: settings.language,
+          creativeStyle: settings.creativeStyle,
           text: firstSpoken,
         }),
       })

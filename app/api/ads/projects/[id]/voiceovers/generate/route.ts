@@ -84,6 +84,7 @@ export async function POST(request: Request, context: RouteContext) {
       targetShotIds: targetIds,
       voiceId: settings.voiceId,
       language: settings.language,
+      creativeStyle: settings.creativeStyle,
       userId: auth.user.id,
       projectId,
     })

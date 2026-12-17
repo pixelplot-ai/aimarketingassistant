@@ -12,7 +12,11 @@ import {
   type AdOmniMode,
   type AdTransitionStyle,
 } from "@/lib/ads/constants"
-import { ELEVENLABS_V3_AUDIO_TAG_LAW, hasElevenLabsAudioTag } from "@/lib/ads/elevenlabs"
+import {
+  getElevenLabsAudioTagLaw,
+  hasElevenLabsAudioTag,
+  normalizeEnergeticVoiceoverText,
+} from "@/lib/ads/elevenlabs"
 import {
   adCharacterPlateSchema,
   adDecorPlateSchema,
@@ -84,6 +88,7 @@ async function callGeminiStructured(input: {
   temperature?: number
   maxOutputTokens?: number
   timeoutMs?: number
+  thinkingLevel?: "low" | "medium" | "high"
 }): Promise<unknown> {
   const apiKey = getGeminiApiKey()
   const response = await fetch(
@@ -106,6 +111,9 @@ async function callGeminiStructured(input: {
           responseSchema: input.responseSchema,
           temperature: input.temperature ?? 0.65,
           maxOutputTokens: input.maxOutputTokens ?? 12288,
+          ...(input.thinkingLevel
+            ? { thinkingConfig: { thinkingLevel: input.thinkingLevel } }
+            : {}),
         },
       }),
       signal: AbortSignal.timeout(input.timeoutMs ?? 80_000),
@@ -320,6 +328,7 @@ async function generateProductionPlates(input: {
     temperature: 0.65,
     maxOutputTokens: 16384,
     timeoutMs: 60_000,
+    thinkingLevel: "low",
   })
 
   const parsed = platesOutputSchema.parse(raw)
@@ -526,7 +535,7 @@ async function generateStoryShotPrompts(input: {
       "   - 5-6s: AT MOST TWO logically chained beats (e.g. [0-2.5s] action -> [2.5-5.5s] reaction/result — NEVER 3 beats in 6s!) OR ONE sustained wide camera travel (walk-track, orbital arc, pull-back). Never stretch a 1s gesture across 6s.",
     "4. SHOT MODES:",
     buildActiveModeGuide(modesInUse, input.languageLabel),
-    `5. STRICT FOLEY-ONLY VIDEO + SEPARATE ELEVENLABS VOICEOVER: Voiceover is generated separately with ElevenLabs — NEVER put spoken lines, dialogue, lip-sync speech, narration, or background music in videoPrompt or audioDirection. In videoPrompt, describe exact gaze shifts (from startState target to new target), body/hand trajectory, object physics, and environment response across durationSec (characters never talk to camera). In audioDirection, describe ONLY realistic diegetic physical foley and natural ambient room/environment sound (ZERO voice, ZERO speech, ZERO music). In voiceoverText, refine the shot's spokenLine (keep "" if spokenLine is empty) following ElevenLabs rules: ${ELEVENLABS_V3_AUDIO_TAG_LAW} Keep story frames free of logos or text.`,
+    `5. STRICT FOLEY-ONLY VIDEO + SEPARATE ELEVENLABS VOICEOVER: Voiceover is generated separately with ElevenLabs — NEVER put spoken lines, dialogue, lip-sync speech, narration, or background music in videoPrompt or audioDirection. In videoPrompt, describe exact gaze shifts (from startState target to new target), body/hand trajectory, object physics, and environment response across durationSec (characters never talk to camera). In audioDirection, describe ONLY realistic diegetic physical foley and natural ambient room/environment sound (ZERO voice, ZERO speech, ZERO music). In voiceoverText, refine the shot's spokenLine (keep "" if spokenLine is empty) following ElevenLabs rules: ${getElevenLabsAudioTagLaw(input.settings.creativeStyle)} Keep story frames free of logos or text.`,
     '6. TRANSITIONS (JSON2Video v2): Shot 1 of the ad MUST use transitionStyle="cut". For other shots pick from enum ("cut", "fade", "dissolve", "hblur", "smoothleft", "smoothright", "smoothup", "smoothdown", "fadeblack", "fadewhite", "wipeleft", "wiperight", "slideleft", "slideright") with transitionDurationSec between 0.25 and 0.45s matching camera direction and pacing.',
     "",
     "STORY CONTEXT:",
@@ -555,7 +564,8 @@ async function generateStoryShotPrompts(input: {
     visionParts: input.visionParts,
     temperature: 0.65,
     maxOutputTokens: 32768,
-    timeoutMs: 110_000,
+    timeoutMs: 180_000,
+    thinkingLevel: "medium",
   })
 
   return storyShotsOutputSchema.parse(raw)
@@ -647,6 +657,7 @@ async function generateBrandingShotPrompt(input: {
     temperature: 0.5,
     maxOutputTokens: 4096,
     timeoutMs: 40_000,
+    thinkingLevel: "low",
   })
 
   const parsed = brandingShotOutputSchema.parse(raw)
@@ -994,10 +1005,19 @@ export async function generateAdDirectorPlan(input: {
 
         const spokenNote = cShot.spokenLine?.trim() || ""
         const rawVo = spokenNote
-          ? aiShot?.voiceoverText?.trim() || spokenNote
+          ? normalizeEnergeticVoiceoverText(
+              aiShot?.voiceoverText?.trim() || spokenNote,
+              input.settings.creativeStyle,
+            )
           : ""
+        const defaultTag =
+          input.settings.creativeStyle === "energetic_performance"
+            ? "[briskly]"
+            : "[warmly]"
         const voiceoverText =
-          rawVo && !hasElevenLabsAudioTag(rawVo) ? `[warmly] ${rawVo}` : rawVo
+          rawVo && !hasElevenLabsAudioTag(rawVo)
+            ? `${defaultTag} ${rawVo}`
+            : rawVo
         const audioDirection =
           aiShot?.audioDirection?.trim() ||
           "Sunet ambiental natural și foley fizic discret din acțiune, fără voce și fără muzică."

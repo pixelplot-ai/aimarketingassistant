@@ -45,6 +45,9 @@ export async function proxy(request: NextRequest) {
   }
 
   if (user && isProtectedRoute(pathname) && !isAdminEmail(user.email)) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const redirectUrl = request.nextUrl.clone()
     redirectUrl.pathname = "/login"
     redirectUrl.searchParams.set("error", "unauthorized")
@@ -52,6 +55,9 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!user && isProtectedRoute(pathname)) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
     const redirectUrl = request.nextUrl.clone()
     redirectUrl.pathname = "/login"
     redirectUrl.searchParams.set("redirectTo", pathname)

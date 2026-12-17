@@ -13,17 +13,17 @@ import { loadAdProjectDetail } from "@/services/ads/project-loader"
 import { createAdminClient } from "@/services/supabase/admin"
 
 export const runtime = "nodejs"
-export const maxDuration = 120
+export const maxDuration = 300
 
 type RouteContext = {
   params: Promise<{ id: string }>
 }
 
 export async function POST(request: Request, context: RouteContext) {
-  const auth = await requireAdminUser()
-  if ("error" in auth) return auth.error
-
   try {
+    const auth = await requireAdminUser()
+    if ("error" in auth) return auth.error
+
     const { id: projectId } = await context.params
     const bodyRaw = (await request.json().catch(() => ({}))) as {
       shuffle?: boolean

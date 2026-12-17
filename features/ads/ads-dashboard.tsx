@@ -33,6 +33,7 @@ interface ProjectListItem {
 const STATUS_STYLE: Record<AdProjectStatus, { dot: string; text: string }> = {
   draft: { dot: "bg-slate-400", text: "text-slate-600" },
   extracted: { dot: "bg-sky-500", text: "text-sky-700" },
+  scripting: { dot: "bg-amber-500", text: "text-amber-700" },
   scripted: { dot: "bg-indigo-500", text: "text-indigo-700" },
   storyboarding: { dot: "bg-amber-500", text: "text-amber-700" },
   animating: { dot: "bg-violet-500", text: "text-violet-700" },
