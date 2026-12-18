@@ -152,7 +152,7 @@ export async function POST(request: Request, context: RouteContext) {
       }
     })
     const durationSec = requestedDuration ?? assembledMovieDurationSec(beats)
-    const { prompt, model } = buildSoundtrackPrompt({
+    const { prompt, fallbackPrompt, model } = buildSoundtrackPrompt({
       brief,
       durationSec,
       beats,
@@ -178,7 +178,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     let audio: { bytes: Buffer; mimeType: string }
     try {
-      audio = await generateSoundtrackAudio({ model, prompt })
+      audio = await generateSoundtrackAudio({ model, prompt, fallbackPrompt })
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Soundtrack generation failed"

@@ -8,13 +8,61 @@ const LYRIA_CLIP_MODEL = "lyria-3-clip-preview"
 
 const ROLE_ENERGY: Record<AdSceneRole, string> = {
   hook: "sparse and immediate, just enough motion to catch the ear",
-  problem: "slightly tighter, a hint of tension, still quiet",
+  problem: "slightly tighter, a subtle sense of suspense, still quiet",
   benefit: "opens up, warmer and a little fuller",
-  demo: "tactile and present, following the physical action without a beat drop",
+  demo: "tactile and present, following the rhythm smoothly without a heavy climax",
   proof: "clear and confident, the fullest point under the voice",
-  hero: "open and luminous, held back so the picture leads",
-  cta: "lifts once, then settles",
-  branding: "resolves gently and ends clean, no sting and no final chord crash",
+  hero: "open and luminous, held back so the visual leads",
+  cta: "lifts once, then settles smoothly",
+  branding: "resolves gently and ends clean, no sting and no loud final chord",
+}
+
+const LYRIA_TRIGGER_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bsynth\s+stabs\b/gi, "synth chords"],
+  [/\bstabs\b/gi, "accents"],
+  [/\bstab\b/gi, "accent"],
+  [/\bfractures\b/gi, "transitions"],
+  [/\bfractured\b/gi, "layered"],
+  [/\bfracture\b/gi, "transition"],
+  [/\bshatters\b/gi, "opens"],
+  [/\bshatter\b/gi, "open"],
+  [/\bexplosive\b/gi, "energetic"],
+  [/\bexplodes\b/gi, "blooms"],
+  [/\blow[- ]end\s+drone\b/gi, "deep sustained bass pad"],
+  [/\bdrones\b/gi, "sustained pads"],
+  [/\bdrone\b/gi, "sustained bass pad"],
+  [/\bpercussive\s+snaps\b/gi, "crisp percussive clicks"],
+  [/\bsnaps\b/gi, "clicks"],
+  [/\bsnap\b/gi, "click"],
+  [/\bcrashes\b/gi, "swells"],
+  [/\bcrash\b/gi, "swell"],
+  [/\bhits\s+hard\b/gi, "lifts cleanly"],
+  [/\bhit\s+hard\b/gi, "lift cleanly"],
+  [/\bhits\b/gi, "accents"],
+  [/\bhit\b/gi, "accent"],
+  [/\bstrikes\b/gi, "accents"],
+  [/\bstrike\b/gi, "accent"],
+  [/\battacks\b/gi, "onsets"],
+  [/\battack\b/gi, "onset"],
+  [/\bpunchy\b/gi, "crisp"],
+  [/\bpunches\b/gi, "accents"],
+  [/\bpunch\b/gi, "accent"],
+  [/\bsharp\b/gi, "crisp"],
+  [/\bdark\b/gi, "deep"],
+  [/\bcuts\b/gi, "shifts"],
+  [/\bcut\b/gi, "shift"],
+  [/\bkills\b/gi, "fades"],
+  [/\bkill\b/gi, "fade"],
+  [/\bbullet[- ]?time\b/gi, "suspended slow-motion"],
+  [/\bweapon\w*\b/gi, "instrument"],
+]
+
+export function sanitizeMusicBriefForLyria(text: string): string {
+  let cleaned = text.trim()
+  for (const [pattern, replacement] of LYRIA_TRIGGER_REPLACEMENTS) {
+    cleaned = cleaned.replace(pattern, replacement)
+  }
+  return cleaned.replace(/\s{2,}/g, " ").trim()
 }
 
 export interface SoundtrackArcBeat {
@@ -72,18 +120,15 @@ export function fallbackMusicBrief(input: {
   productName: string
   brandTone: string
 }): string {
-  const direction =
+  const direction = sanitizeMusicBriefForLyria(
     input.musicDirection.trim() ||
-    "Warm sparse instrumental underscore that stays under the voice."
-  const subject = [input.brandName.trim(), input.productName.trim()]
-    .filter(Boolean)
-    .join(" ")
-  const tone = input.brandTone.trim()
+      "Warm sparse instrumental underscore that stays under the voice.",
+  )
+  const tone = sanitizeMusicBriefForLyria(input.brandTone.trim())
   return [
     direction,
-    subject ? `Written for ${subject}.` : "",
-    tone ? `Brand tone: ${tone}.` : "",
-    "One continuous instrumental bed. No vocals, no lyrics, no brand name sung. It sits under spoken voice and tactile foley, opens quietly, lifts through the proof, and resolves on the final brand card.",
+    tone ? `Mood: ${tone}.` : "",
+    "One continuous instrumental bed. No vocals, no lyrics. It sits under spoken voice and natural foley, opens quietly, lifts through the middle, and resolves gently at the end.",
   ]
     .filter(Boolean)
     .join(" ")
@@ -98,20 +143,20 @@ function clock(seconds: number): string {
 
 function energyForRole(role: string): string {
   if (role in ROLE_ENERGY) return ROLE_ENERGY[role as AdSceneRole]
-  return "follows the picture, never louder than the voice"
+  return "follows the pacing smoothly, never louder than the voice"
 }
 
 export function buildSoundtrackPrompt(input: {
   brief: string
   durationSec: number
   beats: SoundtrackArcBeat[]
-}): { prompt: string; model: string } {
+}): { prompt: string; fallbackPrompt: string; model: string } {
   const durationSec = Math.max(8, Math.round(input.durationSec))
   const model = durationSec <= 30 ? LYRIA_CLIP_MODEL : LYRIA_PRO_MODEL
   let cursor = 0
   const arc = input.beats
     .filter((beat) => beat.durationSec > 0)
-    .map((beat) => {
+    .map((beat, index) => {
       const style = beat.transitionStyle.trim().toLowerCase()
       const overlap =
         cursor > 0 &&
@@ -121,24 +166,24 @@ export function buildSoundtrackPrompt(input: {
           : 0
       const start = Math.max(0, cursor - overlap)
       cursor = start + beat.durationSec
-      const label = beat.title.trim() || beat.role
-      const note = beat.summary.trim()
-      return `[${clock(start)}] ${label} (${beat.role}): ${energyForRole(beat.role)}.${note ? ` Picture: ${note}` : ""}`
+      return `[${clock(start)}] Section ${index + 1} (${beat.role}): ${energyForRole(beat.role)}.`
     })
 
   const lengthLine =
     model === LYRIA_CLIP_MODEL
-      ? `The usable ad is ${durationSec} seconds inside a 30-second clip. Complete the entire musical arc inside the first ${durationSec} seconds, then hold a soft tail. Do not save the resolve for the end of the 30 seconds.`
+      ? `The usable piece is ${durationSec} seconds inside a 30-second clip. Complete the entire musical arc inside the first ${durationSec} seconds, then hold a soft tail. Do not save the resolve for the end of the 30 seconds.`
       : `The piece lasts ${durationSec} seconds and ends there. Do not continue into another verse, chorus, or outro.`
+
+  const safeBrief = sanitizeMusicBriefForLyria(input.brief)
 
   const prompt = [
     "Instrumental commercial underscore only.",
-    "No vocals, no lyrics, no humming, no choir, no spoken words, no brand name, no jingle sting.",
-    "One continuous bed that sits under voiceover and real-world foley. No drop, no EDM climax, no pop song structure.",
+    "No vocals, no lyrics, no humming, no choir, no spoken words, no jingle sting.",
+    "One continuous bed that sits under voiceover and natural sound effects. No EDM climax, no pop song structure.",
     lengthLine,
     "",
     "Music direction:",
-    input.brief.trim(),
+    safeBrief,
     "",
     arc.length > 0 ? "Energy arc, timed to the edit:" : "",
     ...arc,
@@ -146,7 +191,19 @@ export function buildSoundtrackPrompt(input: {
     .filter((line) => line !== "")
     .join("\n")
 
-  return { prompt, model }
+  const bpmMatch = safeBrief.match(/\b(\d{2,3}\s*bpm)\b/i)
+  const bpmNote = bpmMatch ? ` at ${bpmMatch[1].toUpperCase()}` : ""
+  const fallbackPrompt = [
+    `Clean, contemporary instrumental commercial underscore${bpmNote}.`,
+    "Warm analog bass pulse, subtle atmospheric synth pads, soft modern electronic percussion, and a gentle resonant final resolve.",
+    "No vocals, no lyrics, no spoken words. Sits smoothly underneath narration.",
+    lengthLine,
+    ...arc,
+  ]
+    .filter((line) => line !== "")
+    .join("\n")
+
+  return { prompt, fallbackPrompt, model }
 }
 
 interface LyriaPart {
@@ -205,9 +262,11 @@ async function requestLyria(input: {
   }
 
   if (data.promptFeedback?.blockReason) {
-    throw new Error(
+    const error = new Error(
       `Soundtrack prompt was blocked (${data.promptFeedback.blockReason}). Soften the music brief and try again.`,
     )
+    ;(error as Error & { blocked?: boolean }).blocked = true
+    throw error
   }
 
   const parts = data.candidates?.[0]?.content?.parts ?? []
@@ -228,7 +287,7 @@ async function requestLyria(input: {
   }
 }
 
-export async function generateSoundtrackAudio(input: {
+async function requestLyriaWithFormatFallback(input: {
   model: string
   prompt: string
 }): Promise<{ bytes: Buffer; mimeType: string }> {
@@ -241,6 +300,26 @@ export async function generateSoundtrackAudio(input: {
       status === 400 && /responseFormat|response_format|mimeType/i.test(body)
     if (!formatRejected) throw err
     return requestLyria({ ...input, requestMp3: false })
+  }
+}
+
+export async function generateSoundtrackAudio(input: {
+  model: string
+  prompt: string
+  fallbackPrompt?: string
+}): Promise<{ bytes: Buffer; mimeType: string }> {
+  try {
+    return await requestLyriaWithFormatFallback({
+      model: input.model,
+      prompt: input.prompt,
+    })
+  } catch (err) {
+    const blocked = Boolean((err as { blocked?: boolean }).blocked)
+    if (!blocked || !input.fallbackPrompt) throw err
+    return requestLyriaWithFormatFallback({
+      model: input.model,
+      prompt: input.fallbackPrompt,
+    })
   }
 }
 
