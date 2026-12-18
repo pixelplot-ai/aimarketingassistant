@@ -265,6 +265,7 @@ async function generateProductionPlates(input: {
   recipe: AdCreativeRecipe | null
   visionParts: VisionPart[]
   storySpine: string
+  hasUploadedAvatar: boolean
 }): Promise<{
   visualBible: VisualBible
   soundBible: SoundBible
@@ -295,7 +296,9 @@ async function generateProductionPlates(input: {
     `- Expand each decor into 5 concrete physical layers: (1) architecture & 3-plane spatial depth (foreground/midground/background), (2) 4 to 6 authentic physical props belonging strictly to THIS brand's category (${input.brandBrief.category || input.brandBrief.productName}), (3) tactile materials and lived-in imperfections (zero CGI sheen), (4) exact primary light source, angle, shadows, and color temperature, and (5) 60-30-10 color balance translating the brand primary (${input.brandBrief.primaryColor}) and accent (${input.brandBrief.accentColor}) into natural color words ONLY — NEVER write #HEX codes inside any imagePrompt.`,
     "",
     "CHARACTER PORTRAIT LAW (90 to 130 words per characterPrompt — only for listed characters):",
-    `- One original non-celebrity adult: approximate age, facial structure, natural skin texture, hairstyle, calm natural expression, and full wardrobe (garments, cut, fabric weave, natural color words harmonized with primary ${input.brandBrief.primaryColor} / accent ${input.brandBrief.accentColor} — NEVER write #HEX codes inside imagePrompt) in clean front three-quarter studio portrait lighting. No logos, no text, no split borders.`,
+    input.hasUploadedAvatar
+      ? "- The user uploaded a real avatar photo. That photo is the locked face. Describe the person already defined in the concept and do not invent a different face, age, or hairstyle. The uploaded file is used as the portrait; this prompt only keeps wardrobe and lighting consistent."
+      : `- One original non-celebrity adult: approximate age, facial structure, natural skin texture, hairstyle, calm natural expression, and full wardrobe (garments, cut, fabric weave, natural color words harmonized with primary ${input.brandBrief.primaryColor} / accent ${input.brandBrief.accentColor} — NEVER write #HEX codes inside imagePrompt) in clean front three-quarter studio portrait lighting. No logos, no text, no split borders.`,
     "",
     `SOUND BIBLE DIRECTION: ${audioRules}`,
     "soundBible.musicBedStyle is the brief for ONE instrumental MP3 mixed under the finished ad. Write 2 to 4 English sentences: instruments, tempo feel, and how energy moves from the opening to the final brand card. Instrumental only. No vocals, no lyrics, no sung brand name. It must sit under spoken voice and tactile foley. Do not write \"no music\". voiceProfile, ambientSfxStyle, and pacingGuidance stay in the selected language and describe voice plus physical action sounds only — no instruments in those fields.",
@@ -856,6 +859,9 @@ export async function generateAdDirectorPlan(input: {
     recipe: input.recipe ?? null,
     visionParts,
     storySpine,
+    hasUploadedAvatar: input.selectedAssets.some(
+      (asset) => asset.kind === "character_sheet",
+    ),
   })
 
   const clipSoundBible = {

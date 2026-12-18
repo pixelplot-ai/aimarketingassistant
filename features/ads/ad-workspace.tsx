@@ -111,6 +111,9 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
   const [regeneratingDecorId, setRegeneratingDecorId] = useState<string | null>(
     null,
   )
+  const [uploadingCharacterId, setUploadingCharacterId] = useState<
+    string | null
+  >(null)
   const [regeneratingCharacterId, setRegeneratingCharacterId] = useState<
     string | null
   >(null)
@@ -458,6 +461,29 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
       )
     } finally {
       setRegeneratingCharacterId(null)
+    }
+  }
+
+  async function handleUploadCharacterAvatar(characterId: string, file: File) {
+    setUploadingCharacterId(characterId)
+    try {
+      const form = new FormData()
+      form.append("file", file)
+      form.append("kind", "character_sheet")
+      form.append("label", file.name.replace(/\.[^.]+$/, ""))
+      form.append("characterId", characterId)
+      const res = await fetch(`/api/ads/projects/${projectId}/assets`, {
+        method: "POST",
+        body: form,
+      })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) throw new Error(data.error || "Avatar upload failed")
+      await fetchDetail(false, false)
+      toast.success("Avatar set. Shots will use this exact photo.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Avatar upload failed")
+    } finally {
+      setUploadingCharacterId(null)
     }
   }
 
@@ -890,10 +916,12 @@ export function AdWorkspace({ projectId }: { projectId: string }) {
           regeneratingVoiceShotId={regeneratingVoiceShotId}
           regeneratingDecorId={regeneratingDecorId}
           regeneratingCharacterId={regeneratingCharacterId}
+          uploadingCharacterId={uploadingCharacterId}
           startingVideos={startingVideos}
           onGenerateAllFrames={handleGenerateAllFrames}
           onRegenerateDecor={handleRegenerateDecor}
           onRegenerateCharacter={handleRegenerateCharacter}
+          onUploadCharacterAvatar={handleUploadCharacterAvatar}
           onRegenerateShotFrame={handleRegenerateShotFrame}
           onRegenerateShotVoiceover={handleRegenerateShotVoiceover}
           onAnimateAllVideos={handleAnimateAllVideos}

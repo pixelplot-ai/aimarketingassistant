@@ -162,6 +162,7 @@ export const adCharacterPlateSchema = z.object({
   imagePrompt: z.string().trim().max(3000).default(""),
   imagePath: z.string().trim().max(600).nullable().default(null),
   imageStatus: adPlateImageStatusSchema,
+  imageSource: z.enum(["generated", "upload"]).default("generated"),
   imageError: z.string().trim().max(1000).nullable().default(null),
 })
 

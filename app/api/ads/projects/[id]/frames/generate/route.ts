@@ -180,6 +180,7 @@ export async function POST(request: Request, context: RouteContext) {
                 imagePath: result.storagePath,
                 imageStatus: "ready",
                 imageError: null,
+                imageSource: "generated",
               }
             : c,
         )
@@ -259,6 +260,48 @@ export async function POST(request: Request, context: RouteContext) {
       }
     }
 
+    const avatarAssets = assets.filter((asset) => asset.kind === "character_sheet")
+    if (avatarAssets.length > 0 && neededCharacterIds.size > 0) {
+      const usedPaths = new Set(
+        sceneCharacters
+          .filter(
+            (character) => character.imageSource === "upload" && character.imagePath,
+          )
+          .map((character) => character.imagePath as string),
+      )
+      const freeAvatars = avatarAssets.filter(
+        (asset) => !usedPaths.has(asset.storage_path),
+      )
+      let avatarCursor = 0
+      let assignedAvatar = false
+      sceneCharacters = sceneCharacters.map((character) => {
+        if (!neededCharacterIds.has(character.id)) return character
+        if (character.imageSource === "upload" && character.imagePath) {
+          return character
+        }
+        const replaceGenerated =
+          parsed.data.regenerateCharacters || parsed.data.regenerateCharacterSheet
+        if (character.imagePath && !replaceGenerated) return character
+        const avatar = freeAvatars[avatarCursor]
+        if (!avatar) return character
+        avatarCursor += 1
+        assignedAvatar = true
+        return {
+          ...character,
+          imagePath: avatar.storage_path,
+          imageStatus: "ready" as const,
+          imageError: null,
+          imageSource: "upload" as const,
+        }
+      })
+      if (assignedAvatar) {
+        await admin
+          .from("ad_projects")
+          .update({ scene_characters: sceneCharacters })
+          .eq("id", projectId)
+      }
+    }
+
     // PHASE 1: Generate missing (or requested to regenerate) master decor plates & character plates FIRST
     const decorsToGenerate = sceneDecors.filter(
       (d) =>
@@ -268,6 +311,7 @@ export async function POST(request: Request, context: RouteContext) {
     const charactersToGenerate = sceneCharacters.filter(
       (c) =>
         neededCharacterIds.has(c.id) &&
+        c.imageSource !== "upload" &&
         (!c.imagePath ||
           parsed.data.regenerateCharacters ||
           parsed.data.regenerateCharacterSheet),
@@ -359,7 +403,13 @@ export async function POST(request: Request, context: RouteContext) {
         const res = charResMap.get(c.id)
         if (!res) return c
         return res.ok
-          ? { ...c, imagePath: res.path, imageStatus: "ready", imageError: null }
+          ? {
+              ...c,
+              imagePath: res.path,
+              imageStatus: "ready",
+              imageError: null,
+              imageSource: "generated" as const,
+            }
           : { ...c, imageStatus: "failed", imageError: res.error }
       })
 

@@ -28,7 +28,10 @@ import {
 } from "@/lib/ads/schemas"
 import type { AdAssetRow } from "@/lib/ads/types"
 import { buildConceptCreativeDirective } from "@/services/ads/creative-compiler"
-import { loadAdProductVisionParts } from "@/services/ads/storage"
+import {
+  loadAdAvatarVisionParts,
+  loadAdProductVisionParts,
+} from "@/services/ads/storage"
 import { getGeminiApiKey } from "@/services/gemini/apiKey"
 
 const GEMINI_CONCEPT_MODEL = "gemini-3.1-pro-preview"
@@ -427,9 +430,17 @@ export async function generateAdConcept(input: {
   }))
 
   const languageLabel = resolveLanguageDisplay(input.settings.language)
-  const productVisionParts = hasProductPhotos
-    ? await loadAdProductVisionParts(referenceAssets, 2)
-    : []
+  const avatarAssets = input.selectedAssets.filter(
+    (asset) => asset.kind === "character_sheet",
+  )
+  const [productVisionParts, avatarVisionParts] = await Promise.all([
+    hasProductPhotos
+      ? loadAdProductVisionParts(referenceAssets, 2)
+      : Promise.resolve([]),
+    avatarAssets.length > 0
+      ? loadAdAvatarVisionParts(avatarAssets, 2)
+      : Promise.resolve([]),
+  ])
 
   const fallbackCopy = getFallbackCopy(input.settings.language)
   const isSingleRoomNarrative =
@@ -454,6 +465,9 @@ export async function generateAdConcept(input: {
 
   const prompt = [
     `You are a senior commercial creative director crafting an original, filmable AD CONCEPT in ${languageLabel}.`,
+    avatarVisionParts.length > 0
+      ? `AVATAR LOCK: The first ${avatarVisionParts.length} attached image(s) are the real person who must appear on screen. Describe that exact face, age, hair, and clothing. Do not invent a different person. Any later attached images are the real product.`
+      : "",
     "",
     creativeDirective,
     viralSpectacleProtocol,
@@ -475,9 +489,11 @@ export async function generateAdConcept(input: {
       : isViralSpectacle
         ? "5. DECORS & CHARACTERS: Define bold, photorealistic, camera-friendly decors with dramatic vertical height, 360-degree architectural sightlines, or striking high-concept staging (urban plaza, sculptural gallery, monumental set, elevated real-world space) that make orbits, FPV dives, and top-down shots look breathtaking — reusing the same decorKey whenever consecutive beats share the same space. "
         : "5. DECORS & CHARACTERS: Define as many concrete physical decors as the story genuinely needs (specific surfaces, architecture, lighting, 3-5 domain props belonging to this brand's real world), reusing the same decorKey whenever consecutive beats share the same space. ") +
-      (input.settings.hasPresenter
-        ? `Define the presenter (${input.settings.presenterDescription || "relatable adult matching audience"}) in characters and assign their key to the scenes where they appear.`
-        : "Define a character in characters ONLY if a recurring visible person genuinely strengthens this story (prefer hands-only or product/environment storytelling when no actor is needed); assign them only to scenes where they visibly appear."),
+      (avatarVisionParts.length > 0
+        ? "The uploaded avatar is the only on-screen person. Define that exact person in characters and assign their key to every scene where a person is visible."
+        : input.settings.hasPresenter
+          ? `Define the presenter (${input.settings.presenterDescription || "relatable adult matching audience"}) in characters and assign their key to the scenes where they appear.`
+          : "Define a character in characters ONLY if a recurring visible person genuinely strengthens this story (prefer hands-only or product/environment storytelling when no actor is needed); assign them only to scenes where they visibly appear."),
     `6. CLOSING SLOGAN (FOR THE FINAL 4s BRAND END-CARD): Write closingSlogan as ONE crisp, memorable 3-6 word slogan in ${languageLabel} with NO brand name, NO URL, and NO audio tags. Write closingSpokenLine with 1 fitting English ElevenLabs audio tag at the start, e.g. "[warmly] ${input.brandBrief.brandName || "Brand"}. [closingSlogan]" (4-8 spoken words; keep brand name untranslated).`,
     "7. AD STORY (overview) & FACTUAL ALIGNMENT: Write overview as a clear, chronological start-to-finish walkthrough of the actual visual action (4 to 6 natural sentences in " +
       `${languageLabel}): state where the ad opens (exact location/decor) and what visibly happens first, how the action progresses step by step through each location/scene and how the product enters, and how it closes into the final payoff and brand sign-off. Never write abstract pitch blurbs like 'A dynamic spot about...' — narrate the concrete sequence matching your exact decors, characters, and scenes. Use only facts from brandBrief and offerText, ensure creativeAngle matches what visibly happens, and use only first_frame or reference modes.`,
@@ -517,7 +533,11 @@ export async function generateAdConcept(input: {
         contents: [
           {
             role: "user",
-            parts: [...productVisionParts, { text: prompt }],
+            parts: [
+              ...avatarVisionParts,
+              ...productVisionParts,
+              { text: prompt },
+            ],
           },
         ],
         generationConfig: {

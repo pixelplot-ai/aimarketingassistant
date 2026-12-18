@@ -57,7 +57,7 @@ export const AD_ASSET_KIND_LABELS: Record<AdAssetKind, string> = {
   product_angle: "Product Angle / Detail",
   product_lifestyle: "Product in Use / Lifestyle",
   brand_logo: "Brand Logo",
-  character_sheet: "Presenter Reference",
+  character_sheet: "Avatar",
   other: "Other Reference",
 }
 

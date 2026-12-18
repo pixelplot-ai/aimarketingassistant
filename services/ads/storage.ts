@@ -189,3 +189,41 @@ export async function loadAdProductVisionParts(
       item !== null,
   )
 }
+
+/** Real uploaded presenter portraits. These lock identity; they are not redrawn. */
+export async function loadAdAvatarVisionParts(
+  assets: Array<{ kind: string; storage_path: string }>,
+  maxImages = 2,
+): Promise<Array<{ inlineData: { mimeType: string; data: string } }>> {
+  const candidates = assets
+    .filter((asset) => asset.kind === "character_sheet" && asset.storage_path)
+    .slice(0, maxImages)
+
+  const loaded = await Promise.all(
+    candidates.map(async (asset) => {
+      try {
+        const file = await downloadAdFileBytes(asset.storage_path)
+        if (
+          !file.bytes.length ||
+          file.bytes.length > MAX_VISION_IMAGE_BYTES ||
+          !file.mimeType.startsWith("image/")
+        ) {
+          return null
+        }
+        return {
+          inlineData: {
+            mimeType: file.mimeType,
+            data: file.bytes.toString("base64"),
+          },
+        }
+      } catch {
+        return null
+      }
+    }),
+  )
+
+  return loaded.filter(
+    (item): item is { inlineData: { mimeType: string; data: string } } =>
+      item !== null,
+  )
+}

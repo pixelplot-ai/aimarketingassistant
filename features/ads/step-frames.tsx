@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronUpIcon,
   FilmIcon,
+  ImagePlusIcon,
   Loader2Icon,
   MapPinIcon,
   MicIcon,
@@ -62,6 +63,8 @@ interface StepFramesProps {
     characterId: string,
     imagePrompt: string,
   ) => Promise<void>
+  onUploadCharacterAvatar: (characterId: string, file: File) => Promise<void>
+  uploadingCharacterId: string | null
   onRegenerateShotFrame: (
     shotId: string,
     imagePrompts: string[],
@@ -98,6 +101,8 @@ export function StepFrames({
   onGenerateAllFrames,
   onRegenerateDecor,
   onRegenerateCharacter,
+  onUploadCharacterAvatar,
+  uploadingCharacterId,
   onRegenerateShotFrame,
   onRegenerateShotVoiceover,
   onAnimateAllVideos,
@@ -112,6 +117,7 @@ export function StepFrames({
   >({})
   const [openShotId, setOpenShotId] = useState<string | null>(null)
   const [activePlate, setActivePlate] = useState<ActivePlateDrawer>(null)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
 
   const decorById = new Map(decors.map((d) => [d.id, d]))
   const characterById = new Map(characters.map((c) => [c.id, c]))
@@ -345,7 +351,11 @@ export function StepFrames({
                     </p>
                     <p className="text-[10px] text-muted-foreground">
                       {usedIn.length > 0 ? `S${usedIn.join(",")} · ` : ""}
-                      {ch.imageStatus === "ready" ? "Edit" : ch.imageStatus}
+                      {ch.imageSource === "upload"
+                        ? "Your avatar"
+                        : ch.imageStatus === "ready"
+                          ? "Edit"
+                          : ch.imageStatus}
                     </p>
                   </div>
                 </button>
@@ -529,7 +539,36 @@ export function StepFrames({
                     }))
                   }
                 />
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-1.5">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ""
+                      if (!file) return
+                      void onUploadCharacterAvatar(drawerChar.id, file)
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-3 text-xs"
+                    disabled={
+                      generatingFrames || uploadingCharacterId === drawerChar.id
+                    }
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    {uploadingCharacterId === drawerChar.id ? (
+                      <Loader2Icon className="mr-1 size-3 animate-spin" />
+                    ) : (
+                      <ImagePlusIcon className="mr-1 size-3" />
+                    )}
+                    Upload avatar
+                  </Button>
                   <Button
                     type="button"
                     size="sm"

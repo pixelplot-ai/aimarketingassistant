@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { AD_ASSET_KINDS, type AdAssetKind } from "@/lib/ads/constants"
+import { adCharacterPlateSchema } from "@/lib/ads/schemas"
 import { requireAdminUser } from "@/lib/organizer/auth"
 import {
   extFromMime,
@@ -102,6 +103,41 @@ export async function POST(request: NextRequest, context: RouteContext) {
         { error: insertErr?.message ?? "Could not save asset" },
         { status: 500 },
       )
+    }
+
+    const characterId = String(formData.get("characterId") || "").trim()
+    if (characterId && kind === "character_sheet") {
+      const { data: current } = await admin
+        .from("ad_projects")
+        .select("scene_characters")
+        .eq("id", projectId)
+        .eq("user_id", auth.user.id)
+        .maybeSingle()
+      const characters = Array.isArray(current?.scene_characters)
+        ? current.scene_characters
+            .map((item) => adCharacterPlateSchema.safeParse(item))
+            .filter((result) => result.success)
+            .map((result) => result.data)
+        : []
+      if (characters.some((character) => character.id === characterId)) {
+        await admin
+          .from("ad_projects")
+          .update({
+            scene_characters: characters.map((character) =>
+              character.id === characterId
+                ? {
+                    ...character,
+                    imagePath: storagePath,
+                    imageStatus: "ready",
+                    imageError: null,
+                    imageSource: "upload",
+                  }
+                : character,
+            ),
+          })
+          .eq("id", projectId)
+          .eq("user_id", auth.user.id)
+      }
     }
 
     const signed_url = await signAdPath(asset.storage_path)

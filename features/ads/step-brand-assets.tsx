@@ -57,6 +57,7 @@ export function StepBrandAssets({
   onNext,
 }: StepBrandAssetsProps) {
   const visibleAssets = allAssets.filter((a) => a.kind !== "character_sheet")
+  const avatarAssets = allAssets.filter((a) => a.kind === "character_sheet")
 
   const [title, setTitle] = useState(initialTitle)
   const [brief, setBrief] = useState<BrandBrief>(initialBrief)
@@ -67,7 +68,7 @@ export function StepBrandAssets({
     Record<string, { kind: AdAssetKind; label: string; isSelected: boolean }>
   >(() =>
     Object.fromEntries(
-      visibleAssets.map((a) => [
+      allAssets.map((a) => [
         a.id,
         { kind: a.kind, label: a.label, isSelected: a.is_selected },
       ]),
@@ -75,6 +76,7 @@ export function StepBrandAssets({
   )
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
 
   function getAssetState(asset: AdAssetWithUrl) {
     return (
@@ -118,17 +120,14 @@ export function StepBrandAssets({
     }))
   }
 
-  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? [])
-    e.target.value = ""
+  async function uploadFiles(files: File[], kind: AdAssetKind) {
     if (files.length === 0) return
-
     setUploading(true)
     try {
       for (const file of files) {
         const form = new FormData()
         form.append("file", file)
-        form.append("kind", uploadKind)
+        form.append("kind", kind)
         form.append("label", file.name.replace(/\.[^.]+$/, ""))
         const res = await fetch(`/api/ads/projects/${projectId}/assets`, {
           method: "POST",
@@ -137,13 +136,29 @@ export function StepBrandAssets({
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || "Upload failed")
       }
-      toast.success(`Uploaded ${files.length} image(s).`)
+      toast.success(
+        kind === "character_sheet"
+          ? "Avatar saved. The ad uses this exact photo."
+          : `Uploaded ${files.length} image(s).`,
+      )
       await onAssetsChanged()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed")
     } finally {
       setUploading(false)
     }
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ""
+    await uploadFiles(files, uploadKind)
+  }
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ""
+    await uploadFiles(files, "character_sheet")
   }
 
   async function handleDeleteAsset(assetId: string) {
@@ -161,7 +176,7 @@ export function StepBrandAssets({
   }
 
   async function handleSave(advance: boolean) {
-    const assetUpdates = visibleAssets.map((a) => ({
+    const assetUpdates = allAssets.map((a) => ({
       id: a.id,
       ...getAssetState(a),
     }))
@@ -463,6 +478,74 @@ export function StepBrandAssets({
 
         {/* Right: Visual Assets Panel */}
         <section className="flex flex-col gap-3 rounded-xl bg-card p-4 shadow-2xs ring-1 ring-border/60 lg:col-span-5">
+          <div className="flex flex-col gap-2 rounded-lg bg-muted/40 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold tracking-tight">Avatar</h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Your photo is the face. It is not redrawn.
+                </p>
+              </div>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                className="hidden"
+                onChange={(e) => void handleAvatarUpload(e)}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                disabled={uploading}
+                onClick={() => avatarInputRef.current?.click()}
+              >
+                {uploading ? (
+                  <Loader2Icon className="mr-1 size-3 animate-spin" />
+                ) : (
+                  <ImagePlusIcon className="mr-1 size-3" />
+                )}
+                Upload avatar
+              </Button>
+            </div>
+            {avatarAssets.length > 0 ? (
+              <div className="flex gap-2 overflow-x-auto">
+                {avatarAssets.map((asset) => {
+                  const state = getAssetState(asset)
+                  return (
+                    <div key={asset.id} className="group relative size-16 shrink-0">
+                      {asset.signed_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={asset.signed_url}
+                          alt={state.label || "Avatar"}
+                          className={cn(
+                            "size-16 rounded-md object-cover",
+                            state.isSelected ? "ring-2 ring-primary" : "opacity-50",
+                          )}
+                          onClick={() =>
+                            patchAssetLocal(asset, {
+                              isSelected: !state.isSelected,
+                            })
+                          }
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label="Remove avatar"
+                        onClick={() => void handleDeleteAsset(asset.id)}
+                        className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-card/90 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
+                      >
+                        <Trash2Icon className="size-2.5" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold tracking-tight">
