@@ -58,18 +58,31 @@ export const ELEVENLABS_V3_AUDIO_TAG_LAW = [
 export const ELEVENLABS_ENERGETIC_ADDENDUM =
   "ENERGETIC AD PACING: Favor brisk, lively delivery tags ([briskly], [energetic], [upbeat], [confident]) that match the brand tone. NEVER use ellipses (... or …), [slowly], or [short pause] — keep sentences crisp and forward-moving."
 
+export const ELEVENLABS_SPECTACLE_ADDENDUM =
+  "VIRAL SPECTACLE PACING: Favor sharp, magnetic, scroll-stopping delivery tags ([curious], [confident], [intrigued], [briskly], [surprised], [excited]) aligned with brand tone. NEVER use dragging ellipses (... or …) or [slowly] — land the opening hook fast and punch the twist/payoff cleanly."
+
+export function isHighTempoCreativeStyle(creativeStyle?: string): boolean {
+  return (
+    creativeStyle === "energetic_performance" ||
+    creativeStyle === "viral_spectacle"
+  )
+}
+
 export function getElevenLabsAudioTagLaw(creativeStyle?: string): string {
+  if (creativeStyle === "viral_spectacle") {
+    return `${ELEVENLABS_V3_AUDIO_TAG_LAW} ${ELEVENLABS_SPECTACLE_ADDENDUM}`
+  }
   return creativeStyle === "energetic_performance"
     ? `${ELEVENLABS_V3_AUDIO_TAG_LAW} ${ELEVENLABS_ENERGETIC_ADDENDUM}`
     : ELEVENLABS_V3_AUDIO_TAG_LAW
 }
 
-/** Remove dragging ellipses on energetic ads so ElevenLabs keeps crisp tempo. */
+/** Remove dragging ellipses on high-tempo ads so ElevenLabs keeps crisp tempo. */
 export function normalizeEnergeticVoiceoverText(
   text: string,
   creativeStyle?: string,
 ): string {
-  if (creativeStyle !== "energetic_performance") return text.trim()
+  if (!isHighTempoCreativeStyle(creativeStyle)) return text.trim()
   return text
     .replace(/\s*(?:\.{2,}|…)\s*/g, ". ")
     .replace(/\.\s*\./g, ".")

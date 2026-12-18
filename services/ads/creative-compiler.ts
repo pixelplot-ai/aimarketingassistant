@@ -165,7 +165,7 @@ function inferBrandToneProfile(
   if (isWarm) {
     desired.add("warm")
   }
-  if (isBold) {
+  if (isBold || settings.creativeStyle === "viral_spectacle") {
     desired.add("bold")
     desired.add("direct")
   }
@@ -684,6 +684,13 @@ export function buildConceptCreativeDirective(
     )
     .join("\n")
 
+  const isViralSpectacle =
+    recipe.playbook.creativeStyle === "viral_spectacle"
+
+  const cameraHeader = isViralSpectacle
+    ? "VIRAL TIKTOK CAMERA VOCABULARY (choreograph at least 2-3 of these signature spectacle moves — 180°/360° orbit, FPV dive/fly-through, God's-eye top-down, bullet-time freeze, dolly zoom, or speed-ramp — directly into your beats so the ad looks unmistakably viral and rewatchable):"
+    : "CAMERA VOCABULARY (draw from these techniques where they fit the beat naturally — never invent an awkward action just to force a move):"
+
   return [
     "PRIORITY ORDER: 1) Brand brief truth & authentic tone -> 2) Playbook story beats -> 3) Opening hook & narrative engine -> 4) Audio & camera palette.",
     "",
@@ -704,7 +711,7 @@ export function buildConceptCreativeDirective(
     `VOICE & FOLEY — "${recipe.audioStyle.name}" (in ${languageLabel}; zero music in individual clips):`,
     `Voice: ${recipe.audioStyle.voiceDirection} Foley: ${recipe.audioStyle.foleyDirection} Pacing: ${recipe.audioStyle.pacingRule}`,
     "",
-    "CAMERA VOCABULARY (draw from these techniques where they fit the beat naturally — never invent an awkward action just to force a move):",
+    cameraHeader,
     motionHints,
   ].join("\n")
 }
@@ -713,12 +720,19 @@ export function buildDirectorCreativeDirective(
   recipe: AdCreativeRecipe,
   languageLabel: string,
 ): string {
+  const isViralSpectacle =
+    recipe.playbook.creativeStyle === "viral_spectacle"
+
   const motionText = recipe.motionTechniques
     .map(
       (m) =>
         `  - [${m.targetRole.toUpperCase()} | "${m.name}" | ${m.preferredOmniMode}] Camera: ${m.cameraPromptSnippet} | Motion: ${m.videoPromptSnippet}`,
     )
     .join("\n")
+
+  const cameraDirectiveHeader = isViralSpectacle
+    ? `VIRAL TIKTOK CAMERA & MOTION CHOREOGRAPHY (adapt naturally into ${languageLabel}; actively execute these signature camera trajectories — 180°/360° orbits, FPV fly-throughs/dives, 90° top-down descents/rises, bullet-time freeze orbits, dolly zooms, or speed-ramp hero snaps — using the 5-point grip contract: exact Start Framing -> explicit Path -> Subject Lock & Constant Distance -> Speed Curve -> Exact End Frame; never default back to generic static push-ins):`
+    : `CAMERA & MOTION VOCABULARY (adapt naturally into ${languageLabel}; split static lens/angle into staticFraming and camera trajectory into cameraMovement; scale every move strictly to each shot's durationSec — never force a 6s move into a 3s shot):`
 
   return [
     `CREATIVE DIRECTION — ${recipe.playbook.title}:`,
@@ -727,7 +741,7 @@ export function buildDirectorCreativeDirective(
     `- Rhythm: ${recipe.playbook.visualRhythmRules} ${recipe.playbook.pacingCurve}`,
     `- Avoid: ${recipe.playbook.antiClicheRules}`,
     "",
-    `CAMERA & MOTION VOCABULARY (adapt naturally into ${languageLabel}; split static lens/angle into staticFraming and camera trajectory into cameraMovement; scale every move strictly to each shot's durationSec — never force a 6s move into a 3s shot):`,
+    cameraDirectiveHeader,
     motionText,
     "",
     `AUDIO & VOICEOVER ARCHETYPE — "${recipe.audioStyle.name}":`,

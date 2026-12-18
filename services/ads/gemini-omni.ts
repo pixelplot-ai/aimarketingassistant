@@ -155,9 +155,15 @@ function buildOmniPrompt(input: {
     .join("\n")
 
   const hasTimecodes = /\[\s*\d+\s*[-–]\s*\d+\s*s\s*\]/i.test(baseMotion)
+  const hasKineticSpeedFX =
+    /\b(bullet[- ]?time|time[- ]?freeze|frozen\s+mid|speed[- ]?ramp|slow[- ]?mo(?:tion)?|ralenti|îngheață|ingheata|fpv|360[\s°-]*degree|360°|dolly[- ]?zoom|vertigo|crash[- ]?zoom|top[- ]?down\s+(?:descent|rise|dive)|god'?s[- ]?eye)\b/i.test(
+      baseMotion,
+    )
   const pacingClause = hasTimecodes
     ? `Follow the exact timecode beats across the full ${input.durationSec}s clip smoothly with natural physical speed.`
-    : `Execute this as one unbroken ${input.durationSec}s shot at natural real-world speed (no rush, no artificial slow-motion drift, no unexpected cuts).`
+    : hasKineticSpeedFX
+      ? `Execute this as one continuous unbroken ${input.durationSec}s shot, honoring the exact camera trajectory, speed ramp, time-freeze, orbit, or aerial velocity described while keeping subject geometry, faces, and product label rock-solid with zero unexpected cuts.`
+      : `Execute this as one unbroken ${input.durationSec}s shot at natural real-world speed (no rush, no artificial slow-motion drift, no unexpected cuts).`
 
   let imageRoleClause = ""
   if (input.mode === "first_frame") {

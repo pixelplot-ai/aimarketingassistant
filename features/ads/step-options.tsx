@@ -268,10 +268,13 @@ export function StepOptions({
               ) : null}
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {AD_CREATIVE_STYLES.map((style) => {
+              {AD_CREATIVE_STYLES.map((style, idx) => {
                 const meta = AD_CREATIVE_STYLE_META[style]
                 const active = settings.creativeStyle === style
                 const recommended = recommendation?.creativeStyle === style
+                const isLastOdd =
+                  AD_CREATIVE_STYLES.length % 2 === 1 &&
+                  idx === AD_CREATIVE_STYLES.length - 1
                 return (
                   <button
                     key={style}
@@ -279,6 +282,7 @@ export function StepOptions({
                     onClick={() => selectStyle(style)}
                     className={cn(
                       "flex flex-col items-start rounded-lg px-3 py-2.5 text-left transition-all",
+                      isLastOdd && "sm:col-span-2",
                       active
                         ? "bg-accent/70 ring-1.5 ring-primary"
                         : "bg-muted/45 hover:bg-muted/80",

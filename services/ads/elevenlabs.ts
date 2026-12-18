@@ -7,6 +7,7 @@
 import {
   ELEVENLABS_DIALOGUE_MODEL,
   ELEVENLABS_TARGET_MODEL,
+  isHighTempoCreativeStyle,
   normalizeEnergeticVoiceoverText,
   stripElevenLabsAudioTags,
   type ElevenLabsVoice,
@@ -166,8 +167,7 @@ export async function generateDialogueBuffer(
   const languageCode = normalizeLanguageCode(input.language ?? "ro")
   const previousText = input.previousText?.trim() || undefined
   const futureText = input.futureText?.trim() || undefined
-  const stability =
-    input.creativeStyle === "energetic_performance" ? 0.38 : 0.5
+  const stability = isHighTempoCreativeStyle(input.creativeStyle) ? 0.38 : 0.5
   const text = normalizeEnergeticVoiceoverText(input.text, input.creativeStyle)
 
   await ttsSemaphore.acquire()

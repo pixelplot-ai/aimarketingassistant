@@ -97,6 +97,7 @@ export const AD_CREATIVE_STYLES = [
   "lifestyle_demo",
   "energetic_performance",
   "transformation_service",
+  "viral_spectacle",
 ] as const
 export type AdCreativeStyle = (typeof AD_CREATIVE_STYLES)[number]
 
@@ -123,21 +124,31 @@ export const AD_CREATIVE_APPROACH_META: Record<
     description:
       "Attention, Interest, Desire, Action. The spot moves from a stop-scroll hook to one reason to care, then to wanting the product, then to the ask.",
     beats: "Attention, interest, desire, action.",
-    styles: ["cinematic_sensory", "lifestyle_demo", "energetic_performance"],
+    styles: [
+      "cinematic_sensory",
+      "lifestyle_demo",
+      "energetic_performance",
+      "viral_spectacle",
+    ],
   },
   pas: {
     label: "PAS",
     description:
       "Problem, Agitate, Solve. Open on the pain, make its cost felt, then let the product resolve it.",
     beats: "Problem, agitation, solution.",
-    styles: ["energetic_performance", "transformation_service", "lifestyle_demo"],
+    styles: [
+      "energetic_performance",
+      "transformation_service",
+      "lifestyle_demo",
+      "viral_spectacle",
+    ],
   },
   bab: {
     label: "BAB",
     description:
       "Before, After, Bridge. Show the old state, the outcome, and the product as the path between them.",
     beats: "Before, after, bridge.",
-    styles: ["transformation_service", "cinematic_sensory"],
+    styles: ["transformation_service", "cinematic_sensory", "viral_spectacle"],
   },
   fab: {
     label: "FAB",
@@ -151,7 +162,7 @@ export const AD_CREATIVE_APPROACH_META: Record<
     description:
       "Direct response. One claim immediately, one proof, then the offer. No slow build.",
     beats: "Hook, proof, call to action.",
-    styles: ["energetic_performance", "lifestyle_demo"],
+    styles: ["energetic_performance", "lifestyle_demo", "viral_spectacle"],
   },
 }
 
@@ -249,6 +260,11 @@ export const AD_CREATIVE_STYLE_META: Record<
     label: "Transformation / Service",
     description:
       "Story-driven before-to-after contrast, visual metaphors, and clean service demonstration.",
+  },
+  viral_spectacle: {
+    label: "Viral Spectacle / High-Concept",
+    description:
+      "Non-obvious visual premises, scale & physics twists, 360° orbits, FPV dives, and top-down TikTok shots engineered to stop the scroll and convert.",
   },
 }
 

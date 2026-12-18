@@ -271,9 +271,12 @@ async function generateProductionPlates(input: {
   decorPrompts: Map<string, string>
   characterPrompts: Map<string, string>
 }> {
+  const isViralSpectacle = input.settings.creativeStyle === "viral_spectacle"
   const setRules =
     input.recipe?.playbook.setDressingRules ||
-    "Grounded real-world architecture with domain-authentic props, tactile surfaces, real directional light, and 60-30-10 color balance."
+    (isViralSpectacle
+      ? "High-impact photorealistic architectural spaces with dramatic vertical scale, clean 360-degree sightlines around the central stage, bold sculptural geometry, real directional light, and strategic 60-30-10 brand color accents."
+      : "Grounded real-world architecture with domain-authentic props, tactile surfaces, real directional light, and 60-30-10 color balance.")
 
   const musicSeed =
     input.recipe?.audioStyle.musicDirection ||
@@ -482,6 +485,7 @@ async function generateStoryShotPrompts(input: {
     }
   }
 
+  const isViralSpectacle = input.settings.creativeStyle === "viral_spectacle"
   const compiledDirective = input.recipe
     ? buildDirectorCreativeDirective(input.recipe, input.languageLabel)
     : `Style: ${AD_CREATIVE_STYLE_META[input.settings.creativeStyle].label} | Approach: ${AD_CREATIVE_APPROACH_META[input.settings.creativeApproach].label}`
@@ -530,9 +534,14 @@ async function generateStoryShotPrompts(input: {
         : "No product packaging — stage only real environment, hands, and human action."),
     "2. PHYSICAL CONTRACT & MANDATORY GAZE (LOCK BEFORE WRITING MOTION): For every shot, fill staticFraming (lens, angle, shot size ONLY — zero motion verbs; use body framing like 'de la talie în sus' ONLY when a person is visible), then startState (exact t=0.0s posture, hand/object positions, lighting anchored to decorAnchor & characterAnchors — BEFORE the main action finishes), then cameraMovement (STRICTLY the camera trajectory over durationSec). MANDATORY HUMAN GAZE RULE: whenever a person or face is visible in a shot, BOTH imagePrompt (at t=0.0s) AND videoPrompt MUST explicitly state exact gaze direction (where the person is looking at t=0 and where their gaze moves during the action). Both imagePrompts and videoPrompt MUST obey startState with zero contradictions.",
     "3. DURATION-CALIBRATED ACTION & CAMERA PACING (STRICT): Calibrate both physical action and cameraMovement to each shot's durationSec:\n" +
-      "   - 3s: ONE crisp micro-action + ONE simple/fast camera move (locked, subtle push-in, or short whip-pan). Never cram 2+ actions.\n" +
-      "   - 4s: ONE complete physical action with clear start and landing + ONE clean camera trajectory (dolly, tilt-up, push-in, low track).\n" +
-      "   - 5-6s: AT MOST TWO logically chained beats (e.g. [0-2.5s] action -> [2.5-5.5s] reaction/result — NEVER 3 beats in 6s!) OR ONE sustained wide camera travel (walk-track, orbital arc, pull-back). Never stretch a 1s gesture across 6s.",
+      (isViralSpectacle
+        ? "   - 3s: ONE high-impact viral camera move (crash zoom, whip-pan portal, or fast overhead top-down snap) with ONE crisp visual beat.\n" +
+          "   - 4s: ONE bold kinetic trajectory (Vertigo dolly zoom, 90° God's-eye top-down descent/rise with slow twist, low FPV skim, or 180° dynamic arc) with a crisp clear landing.\n" +
+          "   - 5-6s: ONE sustained showcase move (smooth 180°/360° hero orbit, FPV racing-drone fly-through braking cleanly onto subject, bullet-time mid-action freeze orbit, or speed-ramp fast approach snapping into brief crisp slow-motion on the hero payoff).\n" +
+          "   - GRIP-READY 5-POINT CAMERA CONTRACT (REQUIRED FOR EVERY SPECTACLE SHOT): In cameraMovement & videoPrompt, specify ALL 5: (1) exact start framing/lens/height, (2) ONE dominant camera path (never combine 3+ competing camera moves in one shot), (3) subject lock & constant radius/stability (for orbits, state 'subject stays perfectly still and centered at constant distance so geometry and product label never warp or spin on their own'; for top-down, state 'strict 90-degree downward angle with geometric layout stable'; for FPV, name the clear flight corridor and exact braking endpoint so it never clips walls), (4) explicit speed curve (steady glide, accelerating dive -> smooth brake, or fast speed-ramp -> brief slow-motion settle), and (5) exact closing end-frame composition."
+        : "   - 3s: ONE crisp micro-action + ONE simple/fast camera move (locked, subtle push-in, or short whip-pan). Never cram 2+ actions.\n" +
+          "   - 4s: ONE complete physical action with clear start and landing + ONE clean camera trajectory (dolly, tilt-up, push-in, low track).\n" +
+          "   - 5-6s: AT MOST TWO logically chained beats (e.g. [0-2.5s] action -> [2.5-5.5s] reaction/result — NEVER 3 beats in 6s!) OR ONE sustained wide camera travel (walk-track, orbital arc, pull-back). Never stretch a 1s gesture across 6s."),
     "4. SHOT MODES:",
     buildActiveModeGuide(modesInUse, input.languageLabel),
     `5. STRICT FOLEY-ONLY VIDEO + SEPARATE ELEVENLABS VOICEOVER: Voiceover is generated separately with ElevenLabs — NEVER put spoken lines, dialogue, lip-sync speech, narration, or background music in videoPrompt or audioDirection. In videoPrompt, describe exact gaze shifts (from startState target to new target), body/hand trajectory, object physics, and environment response across durationSec (characters never talk to camera). In audioDirection, describe ONLY realistic diegetic physical foley and natural ambient room/environment sound (ZERO voice, ZERO speech, ZERO music). In voiceoverText, refine the shot's spokenLine (keep "" if spokenLine is empty) following ElevenLabs rules: ${getElevenLabsAudioTagLaw(input.settings.creativeStyle)} Keep story frames free of logos or text.`,
@@ -1013,7 +1022,9 @@ export async function generateAdDirectorPlan(input: {
         const defaultTag =
           input.settings.creativeStyle === "energetic_performance"
             ? "[briskly]"
-            : "[warmly]"
+            : input.settings.creativeStyle === "viral_spectacle"
+              ? "[confident]"
+              : "[warmly]"
         const voiceoverText =
           rawVo && !hasElevenLabsAudioTag(rawVo)
             ? `${defaultTag} ${rawVo}`

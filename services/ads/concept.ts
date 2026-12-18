@@ -434,19 +434,35 @@ export async function generateAdConcept(input: {
   const fallbackCopy = getFallbackCopy(input.settings.language)
   const isSingleRoomNarrative =
     input.recipe.narrativeDevice.slug === "same_room_polarity"
+  const isViralSpectacle = input.settings.creativeStyle === "viral_spectacle"
 
   const creativeDirective = buildConceptCreativeDirective(
     input.recipe,
     languageLabel,
   )
 
+  const viralSpectacleProtocol = isViralSpectacle
+    ? [
+        "",
+        "HIGH-CONCEPT VIRAL SPECTACLE & CONVERSION PROTOCOL (MANDATORY FOR THIS STYLE):",
+        "- ANTI-OBVIOUS GATE (KILL THE FIRST 2 LITERAL IDEAS): Before writing, silently reject the predictable literal ad scenario (e.g. person has ordinary problem in kitchen/office -> picks up product -> smiles). Invent ONE unexpected, filmable, high-concept visual premise — such as monumental FOOH scale contrast, violating ONE physical law (suspended gravity / bullet-time time-freeze), a literalized visual hyperbole of the customer's pain or desire, an optical twist-and-reveal reframing, or a surreal-yet-photorealistic juxtaposition.",
+        "- CONVERSION BRIDGE IN UNDER 3 SECONDS (NO RANDOM WEIRDNESS): Surprise earns the thumb-stop, but 1:1 product relevance earns the sale. The visual spectacle MUST map directly to a real verified benefit in brandBrief.keyBenefits and bridge cleanly to the concrete product outcome by Scene 2. Show the visible OUTCOME of using the product, not just passive product display.",
+        "- TONE-SAFE SPECTACLE: Keep the visual concept photorealistic, sleek, and faithful to brandBrief.brandTone. For luxury, technical, medical, or B2B brands, channel architectural/physics spectacle, impossible scale, or sharp optical twist-and-reveal — NEVER goofy cartoon slapstick.",
+        "- TIKTOK SPECTACLE CAMERA CHOREOGRAPHY: Design shot beats specifically for jaw-dropping modern camera moves (180°/360° smooth hero orbits, FPV racing-drone dives or fly-throughs, 90° God's-eye top-down descents/rises with slow twist, bullet-time frozen physics orbits, Vertigo dolly zooms, or speed-ramp hero reveals). Use 5-6s duration for full orbits, FPV fly-throughs, and bullet-time freezes; use 3-4s for crash zooms, whip-pan portals, and snappy overhead reveals. When planning a full 360° orbit around a product and multiple product photos exist, prefer omniMode='reference' so multi-angle references stay faithful; for 180° arcs, top-down descents, dolly zooms, and bullet-time freezes, prefer omniMode='first_frame'.",
+      ].join("\n")
+    : ""
+
   const prompt = [
     `You are a senior commercial creative director crafting an original, filmable AD CONCEPT in ${languageLabel}.`,
     "",
     creativeDirective,
+    viralSpectacleProtocol,
     "",
     "CRAFT PRINCIPLES (CLEAN, POSITIVE, SPECIFIC):",
-    `1. OUTPUT LANGUAGE & BRAND TONE: Write EVERY text field (including title, creativeAngle, overview, fullVoiceover, scenes, and shots) naturally in ${languageLabel}. Strictly match brandBrief.brandTone and targetAudience — if the brand is technical, professional, B2B, medical, or luxury, keep the voiceover and situations credible and grounded (zero forced jokes or awkward slang).`,
+    `1. OUTPUT LANGUAGE & BRAND TONE: Write EVERY text field (including title, creativeAngle, overview, fullVoiceover, scenes, and shots) naturally in ${languageLabel}. Strictly match brandBrief.brandTone and targetAudience — ` +
+      (isViralSpectacle
+        ? "keep the photography hyper-real and commercially premium (zero cheesy cartoon jokes or forced slang), even when staging bold scale twists, physics-defying visuals, or surreal metaphors."
+        : "if the brand is technical, professional, B2B, medical, or luxury, keep the voiceover and situations credible and grounded (zero forced jokes or awkward slang)."),
     productVisionParts.length > 0
       ? "2. REAL PRODUCT INSPECTION: Study the attached product photo(s) first. Match the exact physical packaging/format, materials, colors, contents, and opening or application mechanism across every shot where the product appears. Set includeProductPhoto=true ONLY on shots where the physical product itself is visible in frame; set includeProductPhoto=false and refAssetIndexes=[] on pure environment, texture, result, or reaction shots."
       : hasProductPhotos
@@ -456,7 +472,9 @@ export async function generateAdConcept(input: {
     `4. ONE CONNECTED COMMERCIAL VOICEOVER (ELEVENLABS v4 + AUDIO TAGS): Write fullVoiceover FIRST as 3 to 5 connected, rhythmic, human sentences weaving 1 to 2 specific verified differentiators from brandBrief.keyBenefits seamlessly into natural speech (not disconnected bullet labels). Then slice that exact voiceover cleanly across the shots' spokenLine fields (~2 spoken words/sec; leave spokenLine="" on 1-2 shots where tactile foley carries the moment). Save the brand name sign-off exclusively for closingSpokenLine. ${getElevenLabsAudioTagLaw(input.settings.creativeStyle)}`,
     (isSingleRoomNarrative
       ? "5. DECORS & CHARACTERS: Keep the entire ad in ONE single concrete physical decor belonging strictly to this brand's real world (specific surfaces, architecture, lighting, 3-5 domain props) and reuse its decorKey in every scene. "
-      : "5. DECORS & CHARACTERS: Define as many concrete physical decors as the story genuinely needs (specific surfaces, architecture, lighting, 3-5 domain props belonging to this brand's real world), reusing the same decorKey whenever consecutive beats share the same space. ") +
+      : isViralSpectacle
+        ? "5. DECORS & CHARACTERS: Define bold, photorealistic, camera-friendly decors with dramatic vertical height, 360-degree architectural sightlines, or striking high-concept staging (urban plaza, sculptural gallery, monumental set, elevated real-world space) that make orbits, FPV dives, and top-down shots look breathtaking — reusing the same decorKey whenever consecutive beats share the same space. "
+        : "5. DECORS & CHARACTERS: Define as many concrete physical decors as the story genuinely needs (specific surfaces, architecture, lighting, 3-5 domain props belonging to this brand's real world), reusing the same decorKey whenever consecutive beats share the same space. ") +
       (input.settings.hasPresenter
         ? `Define the presenter (${input.settings.presenterDescription || "relatable adult matching audience"}) in characters and assign their key to the scenes where they appear.`
         : "Define a character in characters ONLY if a recurring visible person genuinely strengthens this story (prefer hands-only or product/environment storytelling when no actor is needed); assign them only to scenes where they visibly appear."),
@@ -505,7 +523,7 @@ export async function generateAdConcept(input: {
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: CONCEPT_RESPONSE_SCHEMA,
-          temperature: 0.75,
+          temperature: isViralSpectacle ? 0.9 : 0.75,
           maxOutputTokens: 32768,
         },
       }),
