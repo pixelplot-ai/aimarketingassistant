@@ -265,6 +265,31 @@ function pickWeighted<
   return weighted[weighted.length - 1]?.item ?? null
 }
 
+const SPECTACLE_MOTION_SLUGS = new Set([
+  "full_360_hero_orbit",
+  "fast_180_dynamic_orbit",
+  "fpv_drone_flythrough",
+  "fpv_vertical_dive",
+  "gods_eye_topdown_descent",
+  "gods_eye_topdown_rise",
+  "bullet_time_freeze_orbit",
+  "vertigo_dolly_zoom",
+  "speed_ramp_hero_snap",
+  "portal_pass_through",
+])
+
+const CLEAN_CLARITY_MOTION_SLUGS = new Set([
+  "lateral_dolly_reveal",
+  "rack_focus_reveal",
+  "crisp_product_lock_glow",
+  "low_angle_tracking",
+  "overhead_flatlay_choreography",
+  "tabletop_slide_snap",
+  "calm_wide_exhale",
+  "tilt_up_hero_entrance",
+  "macro_to_wide_pullback",
+])
+
 function buildRoleSlotsFromPlaybook(
   playbook: AdCreativeRecipe["playbook"],
 ): Array<{ label: string; roles: string[] }> {
@@ -570,13 +595,51 @@ export async function compileCreativeRecipe(input: {
   const pickedMotionSlugs = new Set<string>()
   const motionTechniques: AdCreativeRecipe["motionTechniques"] = []
 
-  for (const slot of roleSlots) {
-    const slotCandidates = motionPool.filter(
+  // For viral_spectacle: cap radical camera stunts to MAX 2 signature peaks
+  // (Opening Hook + Hero Peak) and give middle proof/demo/CTA slots clean,
+  // readable camera moves so the ad tells a cohesive story with breathing room.
+  const spectacleSlotIndexes = new Set<number>()
+  if (style === "viral_spectacle" && roleSlots.length > 0) {
+    spectacleSlotIndexes.add(0)
+    const heroIdx = roleSlots.findIndex(
+      (slot, idx) => idx > 0 && slot.label === "hero",
+    )
+    if (heroIdx !== -1) {
+      spectacleSlotIndexes.add(heroIdx)
+    } else if (roleSlots.length >= 3) {
+      spectacleSlotIndexes.add(roleSlots.length - 1)
+    }
+  }
+
+  const allHumanSafeMotions = !storyExpectsHuman
+    ? motions.filter(
+        (m) =>
+          !m.requires_human &&
+          (!m.requires_product_photo || input.hasProductPhotos),
+      )
+    : motions.filter((m) => !m.requires_product_photo || input.hasProductPhotos)
+
+  for (let slotIdx = 0; slotIdx < roleSlots.length; slotIdx++) {
+    const slot = roleSlots[slotIdx]
+    const isViralSpectacleStyle = style === "viral_spectacle"
+    const isSpectaclePeakSlot = spectacleSlotIndexes.has(slotIdx)
+
+    const activePool = isViralSpectacleStyle
+      ? isSpectaclePeakSlot
+        ? motionPool.filter((m) => SPECTACLE_MOTION_SLUGS.has(m.slug))
+        : allHumanSafeMotions.filter((m) =>
+            CLEAN_CLARITY_MOTION_SLUGS.has(m.slug),
+          )
+      : motionPool
+
+    const effectivePool = activePool.length > 0 ? activePool : motionPool
+
+    const slotCandidates = effectivePool.filter(
       (m) =>
         !pickedMotionSlugs.has(m.slug) &&
         (m.scene_roles ?? []).some((r) => slot.roles.includes(r)),
     )
-    const fallbackCandidates = motionPool.filter(
+    const fallbackCandidates = effectivePool.filter(
       (m) => !pickedMotionSlugs.has(m.slug),
     )
     const picked = pickWeighted(
@@ -688,7 +751,7 @@ export function buildConceptCreativeDirective(
     recipe.playbook.creativeStyle === "viral_spectacle"
 
   const cameraHeader = isViralSpectacle
-    ? "VIRAL TIKTOK CAMERA VOCABULARY (choreograph at least 2-3 of these signature spectacle moves — 180°/360° orbit, FPV dive/fly-through, God's-eye top-down, bullet-time freeze, dolly zoom, or speed-ramp — directly into your beats so the ad looks unmistakably viral and rewatchable):"
+    ? "BALANCED VIRAL CAMERA CHOREOGRAPHY (use AT MOST 2 signature TikTok spectacle moves — Opening Peak + Hero Payoff — and keep the connective demo/proof/CTA shots clean and readable so the viewer absorbs the story and product without visual fatigue):"
     : "CAMERA VOCABULARY (draw from these techniques where they fit the beat naturally — never invent an awkward action just to force a move):"
 
   return [
@@ -731,7 +794,7 @@ export function buildDirectorCreativeDirective(
     .join("\n")
 
   const cameraDirectiveHeader = isViralSpectacle
-    ? `VIRAL TIKTOK CAMERA & MOTION CHOREOGRAPHY (adapt naturally into ${languageLabel}; actively execute these signature camera trajectories — 180°/360° orbits, FPV fly-throughs/dives, 90° top-down descents/rises, bullet-time freeze orbits, dolly zooms, or speed-ramp hero snaps — using the 5-point grip contract: exact Start Framing -> explicit Path -> Subject Lock & Constant Distance -> Speed Curve -> Exact End Frame; never default back to generic static push-ins):`
+    ? `BALANCED TIKTOK SPECTACLE & CLARITY CAMERA CHOREOGRAPHY (adapt naturally into ${languageLabel}; execute the 2 assigned spectacle peaks with the 5-point grip contract — Start Framing -> Path -> Subject Lock & Constant Distance -> Speed Curve -> Exact End Frame — and keep the connective proof/demo/CTA shots clean, grounded, and readable for contrast):`
     : `CAMERA & MOTION VOCABULARY (adapt naturally into ${languageLabel}; split static lens/angle into staticFraming and camera trajectory into cameraMovement; scale every move strictly to each shot's durationSec — never force a 6s move into a 3s shot):`
 
   return [
